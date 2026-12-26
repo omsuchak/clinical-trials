@@ -61,7 +61,14 @@ function ranWith(res) {
 
 // How missing Week 24 scores are filled in, as two short equations with the interim path used this week.
 function imputationMath(ep, r) {
-  if (ep.id === "cibic_plus") return "";
+  if (ep.id === "cibic_plus") return `<details class="eq-details"><summary>How missing ratings are filled in</summary>
+    <p>Use the latest available Week 16 rating, or Week 8 if Week 16 is missing: improved (1–3), unchanged (4), worsened (5–7), or unavailable. Within each simulated arm and history group, draw seven category probabilities from Dirichlet(observed counts + 0.5), then draw missing ratings from those probabilities. Repeat 100 times.</p>
+    <p>A history group with fewer than three observed final ratings falls back to the pooled simulated arm. No baseline CIBIC+ score is invented. The test pools P(high-dose rating &gt; placebo rating) + ½P(tie), with null 0.5, using Rubin's rules. Lower is favorable. The chart still reports the mean rating difference, a separate descriptive quantity.</p>
+    <p class="note">Missing ratings must resemble observed ratings conditional on these groups. Sparse groups rely more on the prior or fallback. Imputation does not restore observed information.</p></details>`;
+  if (ep.id === "npi_x_9") return `<details class="eq-details"><summary>How zero and positive scores are imputed</summary>
+    <p>Fit log(1 + Week 24 score) using simulated arm, baseline and available Week 8/16 history. Draw regression parameters, find the five nearest observed predictions within the same simulated arm, and copy a randomly selected donor's actual score. Repeat 100 times.</p>
+    <p>This preserves exact zeros and valid score values. The final test is baseline-adjusted ANCOVA on log(1 + score), combined with Rubin's rules: T = Ū + (1 + 1/100)B.</p>
+    <p class="note">The log transform helps matching; it does not make the zero-heavy distribution normal. Donor matching cannot extrapolate beyond observed donors. Model choices were developed retrospectively; the weekly input filter still excludes future records.</p></details>`;
   const term = (math, label, tip = "") => `<span class="eq-term"><span class="eq-math">${math}</span><span class="eq-label">${label}${tip ? info(tip) : ""}</span></span>`;
   const log = ep.id === "npi_x_9";
   const Y = log ? "log(1+Y<sub>24</sub>)" : "Y<sub>24</sub>";
@@ -88,20 +95,22 @@ function missingPanel(ep, r, st) {
   const parts = [`<div class="stat-row">
       <div><b>${pct(r.completion_posterior_mean)}</b><span>Week 24 completion, updated</span></div>
       <div><b>${st.dropout ? int(st.dropout.mean) : "—"}</b><span>missing Week 24 scores at the end</span></div>
-    </div>`, ep.id === "cibic_plus" ? "" : `<p class="note">About half of patients will have no Week 24 score. The analysis fills each one in from similar patients who stayed: same group, same starting score, similar earlier visits. It does this 100 times and combines the results.</p>`, imputationMath(ep, r)];
+    </div>`, `<p class="note">Missing final outcomes are completed 100 plausible ways. ${ep.id === "cibic_plus" ? "CIBIC+ uses seven valid rating categories and recorded earlier ratings." : ep.id === "npi_x_9" ? "NPI-X borrows observed scores from comparable donors, preserving zeros." : "ADAS-Cog uses regression predictions from baseline and earlier visits."} Rubin's rules carry missing-data uncertainty into the final comparison.</p>`, imputationMath(ep, r)];
+  const diag = st.imputation_diagnostics;
+  if (diag) parts.push(`<p class="note">High dose and placebo: about <b>${int(diag.observed_comparison_patients.mean)}</b> observed final scores and <b>${int(diag.completed_comparison_rows.mean)}</b> rows after imputation. These are not equivalent amounts of observed information. Average fraction of missing information: <b>${pct(diag.fraction_missing_information.mean)}</b>.
+    ${ep.id === "cibic_plus" ? `About ${int(diag.history_fallback_patients.mean)} missing ratings per trial use the arm fallback because their history group is sparse.` : ""}</p>`);
+  if (st.invalid_trials) parts.push(`<p class="note">${int(st.invalid_trials)} simulated final analyses were invalid. Success is calculated among ${int(st.valid_trials)} valid analyses.</p>`);
   const sens = st.missing_data_sensitivity, oc = st.observed_case_diagnostic;
   if (sens) {
     parts.push(`<table class="cmp"><thead><tr><th>What if high-dose dropouts actually did…</th><th>Success</th></tr></thead><tbody>
       <tr class="on"><td>The same as similar patients who stayed <span class="muted">(main analysis)</span></td><td>${pct(st.success_probability.p, 1)}</td></tr>
-      <tr><td>2 points worse than that</td><td>${pct(sens.delta_2.p, 1)}</td></tr>
-      <tr><td>4 points worse than that</td><td>${pct(sens.delta_4.p, 1)}</td></tr>
+      ${Object.entries(sens).map(([key, value]) => `<tr><td>${esc(st.sensitivity_labels?.[key] || `${key.split("_")[1]} points worse than that`)}</td><td>${pct(value.p, 1)}</td></tr>`).join("")}
       ${oc ? `<tr><td class="muted">Check: ignore dropouts, use only patients with a score</td><td class="muted">${pct(oc.success_probability.p, 1)}</td></tr>` : ""}
     </tbody></table>
-    <p class="note">Patients who leave a drug arm often leave because they are doing badly. If they did even 2 points worse than the fill-in assumes, success drops from ${pct(st.success_probability.p, 0)} to ${pct(sens.delta_2.p, 0)}.</p>`);
+    <p class="note">These scenarios worsen only imputed high-dose outcomes, capped at the endpoint maximum. They explore unrecorded deterioration; the shifts are illustrative, not established clinical thresholds or recovered facts.</p>`);
   } else if (ep.id === "adas_cog_11" && state.stop === "calendar") {
     parts.push(`<p class="note">Sensitivity to missing data is reported under the enrollment-target rule.</p>`);
   }
-  if (ep.id === "cibic_plus") parts.push(`<p class="note">CIBIC+ success uses observed Week 24 ratings only, assuming missing ratings would not change the comparison.</p>`);
   return parts.join("");
 }
 

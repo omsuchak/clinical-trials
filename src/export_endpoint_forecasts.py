@@ -69,9 +69,10 @@ def main():
             print("Endpoint forecast", i, rows[i-1]["cutoff_date"], flush=True)
     sources = [fe.CONFIG, ee.REGISTRY, PRESETS, fe.DATA / "patient_weekly.csv",
                fe.DATA / "enrollment_weekly.csv", ee.ASSESSMENTS,
-               ROOT / "src/endpoint_engine.py", ROOT / "src/final_analysis.py",
+               ROOT / "src/endpoint_engine.py", ROOT / "src/final_analysis.py", ROOT / "src/endpoint_imputation.py",
                ROOT / "src/forecast_priors.py"]
-    payload = {"metadata":{"version":1,"model":"blinded exploratory endpoint forecasts",
+    payload = {"metadata":{"version":2,"model":"blinded exploratory endpoint forecasts with support-preserving imputation",
+                           "analysis_version":ee.ANALYSIS_VERSION,
                            "draws":args.draws,"seed":cfg["seed"],"config":cfg,
                            "presets":presets["effect_presets"],
                            "input_hashes":{str(p.relative_to(ROOT)):fe.digest(p) for p in sources},

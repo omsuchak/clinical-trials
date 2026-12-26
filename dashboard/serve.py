@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "src"))
 DRAWS = 2000
 # Hosted deployments cap simulated trials per run so requests finish within platform time limits.
 MAX_DRAWS = int(os.environ.get("MAX_DRAWS", 4000))
-MODEL_VERSION = "exploratory-mi-v4"
+MODEL_VERSION = "exploratory-mi-v5"
 MAX_BODY = 64 * 1024
 _engine = {}
 _lock = threading.Lock()
@@ -49,7 +49,7 @@ def input_hashes():
              "followup/assessments_adas.csv", "followup/assessments_all.csv", "followup/disposition.csv"]}
     files["data/ae"] = ae if ae.exists() else ROOT / "cdiscpilot_update2/SDTM/ae.xpt"
     for rel in ["config/forecast_scenarios.json", "config/endpoints.json", "src/forecast_engine.py",
-                "src/endpoint_engine.py", "src/final_analysis.py", "src/forecast_priors.py", "dashboard/serve.py"]:
+                "src/endpoint_engine.py", "src/final_analysis.py", "src/endpoint_imputation.py", "src/forecast_priors.py", "dashboard/serve.py"]:
         files[rel] = ROOT / rel
     return {k: "sha256:" + hashlib.sha256(v.read_bytes()).hexdigest() for k, v in files.items()}
 
@@ -128,8 +128,6 @@ def run_forecast_v2(body, on_draw=None):
         raise ValueError("priors must be an object")
     if endpoint_id != "npi_x_9" and "npi_zero" in overrides:
         raise ValueError("npi_zero prior is only available for NPI-X")
-    if endpoint_id == "cibic_plus" and ("interim8" in overrides or "interim16" in overrides):
-        raise ValueError("interim score priors are not used for CIBIC+")
     overrides = {"effect":spec["default_effect_prior"], **overrides}
     cfg, effect = configuration(e["cfg"], overrides, spec["effect_limits"])
     target = int(body.get("target", cfg["target"]))
@@ -155,7 +153,7 @@ def run_forecast_v2(body, on_draw=None):
         result = e["ee"].forecast_endpoint(p, elapsed, cfg, effect, spec, seed, e["safety"], draws=draws, on_draw=on_draw)
     effective = {"effect":effect, "arrival":cfg["arrival_prior"],
                  "completion":cfg["completion_prior"], "ae_risk":cfg["ae_risk_prior"]}
-    if endpoint_id in ("adas_cog_11", "npi_x_9"):
+    if endpoint_id in ("adas_cog_11", "cibic_plus", "npi_x_9"):
         effective["interim8"] = cfg["interim8_prior"]
         effective["interim16"] = cfg["interim16_prior"]
     if endpoint_id == "npi_x_9":
@@ -163,6 +161,10 @@ def run_forecast_v2(body, on_draw=None):
     warnings = ["Endpoint probabilities are separate exploratory benchmarks, not overall trial success.",
                 "Weekly treatment assignment remains blinded; latent arms are simulated internally.",
                 "Operational default priors are weak modeling assumptions, not independent trial evidence."]
+    warnings.extend(result["analysis"].get("limitations", []))
+    for name, outcome in result["stopping_scenarios"].items():
+        if outcome.get("invalid_trials", 0):
+            warnings.append(f"{name}: {outcome['invalid_trials']} final analyses were invalid; success probability is conditional on valid analyses.")
     if capped:
         warnings.append(f"This hosted version runs at most {MAX_DRAWS} simulated trials per forecast; run locally for more.")
     if result["prior"]["mass"][0] + result["prior"]["mass"][-1] > .01:

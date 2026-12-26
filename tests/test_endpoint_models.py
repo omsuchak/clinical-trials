@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -41,7 +42,14 @@ class EndpointModels(unittest.TestCase):
             future = changed.available_date.gt(cutoff)
             changed.loc[future, "QSSTRESN"] = 99
             replay, _ = ee.asof_endpoint(patients, changed, weeks, cutoff, ee.registry()[endpoint_id])
-            np.testing.assert_array_equal(early.week24.isna(), replay.week24.isna())
+            pd.testing.assert_frame_equal(early, replay)
+            if endpoint_id == "cibic_plus":
+                later,_=ee.asof_endpoint(patients,q,weeks,"2014-03-30",ee.registry()[endpoint_id])
+                self.assertGreater(later.week8.notna().sum(),0)
+                self.assertGreater(later.week16.notna().sum(),0)
+                self.assertTrue(later.baseline.isna().all())
+                self.assertEqual(ee.ordinal_interim_path(early,json.loads(fe.CONFIG.read_text())),
+                                 ee.ordinal_interim_path(replay,json.loads(fe.CONFIG.read_text())))
 
     def test_mi_and_ordinal_success_have_direction_and_control_null_error(self):
         rng = np.random.default_rng(13)
@@ -112,6 +120,10 @@ class EndpointModels(unittest.TestCase):
                                              "cutoff_date":cut,"draws":12,"seed":2024})
                 self.assertEqual(out["result"]["endpoint_id"], endpoint_id)
                 self.assertEqual(out["result"]["stopping_scenarios"]["target"]["valid_trials"] > 0, True)
+                self.assertEqual(out["result"]["analysis"]["version"],"endpoint-mi-v1")
+                target=out["result"]["stopping_scenarios"]["target"]
+                self.assertIn("imputation_diagnostics",target)
+                self.assertIn("missing_data_sensitivity",target)
                 self.assertNotIn("ARM", json.dumps(out))
                 self.assertNotIn("USUBJID", json.dumps(out))
             if endpoint_id == "npi_x_9":

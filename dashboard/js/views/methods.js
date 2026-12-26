@@ -47,7 +47,9 @@ function analysis() {
   return `<table class="cmp compact"><thead><tr><th>Endpoint</th><th>Final analysis (high dose vs placebo, two-sided p < 0.05)</th></tr></thead><tbody>
       ${D.endpoints.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(e.analysis)}</td></tr>`).join("")}
     </tbody></table>
-    <p><b>Missing Week 24 scores</b> (ADAS-Cog, NPI-X) are filled in 100 times by <b>multiple imputation</b>, using each patient's arm, baseline and earlier scores. The results are combined with Rubin's rules, which add the missing-data uncertainty to the result. This assumes missing patients resemble completers with the same history. Because dropouts may have done worse, ADAS-Cog is also rerun with missing high-dose scores 2 and 4 points worse. CIBIC+ uses observed ratings only.</p>`;
+    <p><b>Missing Week 24 outcomes</b> use 100 imputations and Rubin pooling. ADAS-Cog uses regression imputation. CIBIC+ draws among seven valid categories conditional on simulated arm and the latest recorded Week 8/16 change group; sparse history groups fall back to arm. NPI-X uses predictive mean matching within simulated arm, copying observed donor scores to preserve zeros and valid values.</p>
+    <p>These methods assume missing patients resemble observed patients conditional on the predictors used. Unrecorded deterioration can violate that assumption. Observed-only comparisons and worse-outcome sensitivity scenarios are shown for each endpoint. Filled rows do not equal observed information. Death remains ordinary missingness in this exploratory benchmark.</p>
+    <p>The NPI-X log transform needs no future scores, but model choices were developed retrospectively. CIBIC+ earlier ratings exist in the source and are now used; the first implementation omitted them. Neither change accesses actual treatment assignments.</p>`;
 }
 
 function powerHeatmap() {

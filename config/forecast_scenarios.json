@@ -2,6 +2,13 @@
   "version": 1,
   "draws": 4000,
   "imputations": 100,
+  "endpoint_imputation": {
+    "cibic_prior_per_category": 0.5,
+    "npi_pmm_donors": 5,
+    "min_observed_per_arm": 3,
+    "note": "CIBIC+: Dirichlet category probabilities within simulated arm and latest interim change band (total prior mass 3.5 per cell); cells with fewer than 3 observations fall back to arm. NPI-X: type-1 predictive mean matching on log1p scores, copying one of 5 nearest same-arm observed donors. Fewer than 3 observed outcomes in either comparison arm makes that simulated final analysis invalid. Neither method reads real treatment labels."
+  },
+  "cibic_interim_prior": {"strength":2.0, "sd":1.0, "8":0.3333333333, "16":0.6666666667},
   "seed": 12345,
   "target": 300,
   "allocation": [

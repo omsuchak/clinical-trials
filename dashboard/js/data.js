@@ -50,7 +50,8 @@ export function staticResult(cutoff, endpointId, preset) {
     return w && w.status === "ok" && w.scenarios ? w.scenarios[preset] || null : null;
   }
   const w = at("endpointFull", cutoff);
-  return w && w.endpoints && w.endpoints[endpointId] ? w.endpoints[endpointId].scenarios[preset] || null : null;
+  const r = w && w.endpoints && w.endpoints[endpointId] ? w.endpoints[endpointId].scenarios[preset] || null : null;
+  return r?.analysis?.version === "endpoint-mi-v1" ? r : null;
 }
 export const staticMeta = endpointId => (endpointId === "adas_cog_11" ? D.full : D.endpointFull)?.metadata || null;
 export const staticLoading = endpointId => !D.ready[endpointId === "adas_cog_11" ? "full" : "endpointFull"];

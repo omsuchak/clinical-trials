@@ -11,7 +11,8 @@ import numpy as np
 import pandas as pd
 
 import forecast_engine as fe
-from final_analysis import fit_mi, mann_whitney
+from final_analysis import ancova, mann_whitney
+from endpoint_imputation import ANALYSIS_VERSION, fit_cibic_mi, fit_npi_mi
 from forecast_priors import operational_updates, interim_update
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +36,7 @@ def load_blinded_endpoint(endpoint_id):
     q = pd.read_csv(ASSESSMENTS, low_memory=False,
                     usecols=["USUBJID", "VISITNUM", "QSTESTCD", "QSSTRESN", "available_date", "source_file"])
     q = q.loc[q.source_file.eq(spec["source_file"]) & q.QSTESTCD.eq(spec["test_code"])].copy()
-    q = q.loc[q.VISITNUM.isin([3, 8, 10, 12] if spec["baseline_visit"] else [12]),
+    q = q.loc[q.VISITNUM.isin([3, 8, 10, 12] if spec["baseline_visit"] else [8, 10, 12]),
               ["USUBJID", "VISITNUM", "QSSTRESN", "available_date"]]
     if ARM_FIELDS.intersection(patients.columns) or ARM_FIELDS.intersection(q.columns):
         raise RuntimeError("actual arm field reached a blinded model input")
@@ -88,6 +89,8 @@ def npi_likelihood(z, mu, scale, zero_mass=0):
     t = (z-mu)/scale
     if z <= 1e-12:
         return np.log(np.maximum(zero_mass + (1-zero_mass)*logistic(-mu/scale), 1e-300))
+    if z >= math.log(109) - 1e-12:
+        return np.log1p(-zero_mass) - np.logaddexp(0, (math.log(109)-mu)/scale)
     return np.log1p(-zero_mass) - np.log(scale) - np.logaddexp(0, -t) - np.logaddexp(0, t)
 
 
@@ -168,7 +171,7 @@ def _conditional_arms(p, endpoint_id, effect, intercept, cfg, rng, center, scale
     return arm
 
 
-def _final(endpoint_id, y, baseline, arm, week8, week16, rng, imputations):
+def _observed_final(endpoint_id, y, baseline, arm):
     if endpoint_id == "cibic_plus":
         contrast, success = mann_whitney(y, arm)
         if not np.isfinite(contrast):
@@ -176,20 +179,61 @@ def _final(endpoint_id, y, baseline, arm, week8, week16, rng, imputations):
         high = y[(arm == 2) & np.isfinite(y)]
         placebo = y[(arm == 0) & np.isfinite(y)]
         return float(high.mean()-placebo.mean()), success, True
-    z = np.log1p(y)
-    b = np.log1p(baseline)
-    w8 = np.log1p(week8)
-    w16 = np.log1p(week16)
-    result = fit_mi(z, b, arm, rng, w8, w16, m=imputations, bounds=(0, math.log(109)))
+    difference, variance, success = ancova(np.log1p(y), np.log1p(baseline), arm)
+    return difference, success, bool(np.isfinite(variance))
+
+
+def _final_result(endpoint_id, y, baseline, arm, week8, week16, rng, imputations,
+                  settings=None, sensitivity=False):
+    settings = settings or {}
+    if endpoint_id == "cibic_plus":
+        return fit_cibic_mi(y, arm, rng, m=imputations,
+                            alpha=settings.get("cibic_prior_per_category", .5),
+                            min_observed=settings.get("min_observed_per_arm", 3), sensitivity=sensitivity,
+                            week8=week8, week16=week16)
+    return fit_npi_mi(y, baseline, arm, rng, week8, week16, m=imputations,
+                      donors=settings.get("npi_pmm_donors", 5),
+                      min_observed=settings.get("min_observed_per_arm", 3), sensitivity=sensitivity)
+
+
+def _final(endpoint_id, y, baseline, arm, week8, week16, rng, imputations, settings=None):
+    result = _final_result(endpoint_id, y, baseline, arm, week8, week16, rng, imputations, settings)
     return result["difference"], result["success"], result["valid"]
 
 
+def ordinal_interim_path(p, cfg):
+    """As-of P(earlier rating | Week24 rating), to generate future trajectories."""
+    defaults = cfg.get("cibic_interim_prior", {"strength":2., "sd":1., "8":1/3, "16":2/3})
+    ratings = np.arange(1,8)
+    result = {}
+    for v in (8,16):
+        center = 4 + defaults[str(v)]*(ratings-4)
+        prior = np.exp(-.5*((ratings[None,:]-center[:,None])/defaults["sd"])**2)
+        prior = defaults["strength"]*prior/prior.sum(axis=1,keepdims=True)
+        counts = np.zeros((7,7))
+        pairs = p[[f"week{v}","week24"]].dropna()
+        if len(pairs):
+            np.add.at(counts,(pairs.week24.to_numpy(int)-1,pairs[f"week{v}"].to_numpy(int)-1),1)
+        result[str(v)]={"alpha":(prior+counts).tolist(),"observed_pairs":len(pairs),
+                        "pairs_by_final_category":counts.sum(axis=1).astype(int).tolist(),
+                        "prior_strength_per_final_category":defaults["strength"]}
+    return result
+
+
+def sample_ordinal_interim(y, path, rng):
+    transition = np.array([rng.dirichlet(row) for row in path["alpha"]])
+    probs = transition[np.asarray(y,int)-1]
+    return (1+(rng.random((len(y),1))>np.cumsum(probs,axis=1)).sum(axis=1).clip(0,6)).astype(float)
+
+
 def _power(spec, cfg, prior, completion, draws, seed, scale=None, zero_mass=.2,
-           interim_rates=(.5,.5), path=None):
+           interim_rates=(.5,.5), path=None, ordinal_path=None):
     rng = np.random.default_rng(seed)
     path = path or cfg["interim_path_default"].get(spec["id"])
     wins = []
     endpoint_id = spec["id"]
+    if endpoint_id == "cibic_plus" and ordinal_path is None:
+        ordinal_path = ordinal_interim_path(pd.DataFrame(columns=["week8","week16","week24"]),cfg)
     if scale is None:
         nodes, weights = SCALE_PRIORS[endpoint_id]
         scale = float(nodes @ weights)
@@ -201,17 +245,20 @@ def _power(spec, cfg, prior, completion, draws, seed, scale=None, zero_mass=.2,
                             0 if endpoint_id == "cibic_plus" else 1.7, cfg, rng, 1.7, scale,
                             zero_mass=zero_mass if endpoint_id == "npi_x_9" else 0)
         w8 = np.full(n, np.nan); w16 = np.full(n, np.nan)
-        if path:  # endpoints with interim visits only (NPI-X); CIBIC+ has none
+        if ordinal_path:
+            w8 = sample_ordinal_interim(y, ordinal_path["8"], rng)
+            w16 = sample_ordinal_interim(y, ordinal_path["16"], rng)
+        if path:
             w8 = np.clip(baseline + path["8"]["fraction"]*(y-baseline) + rng.normal(0, path["8"]["sd"], n), 0, 108)
             w16 = np.clip(baseline + path["16"]["fraction"]*(y-baseline) + rng.normal(0, path["16"]["sd"], n), 0, 108)
         w8[rng.random(n) > interim_rates[0]] = np.nan
         w16[rng.random(n) > interim_rates[1]] = np.nan
         y = y.astype(float)
         y[rng.random(n) > completion] = np.nan
-        _, win, valid = _final(endpoint_id, y, baseline, arm, w8, w16, rng, cfg.get("imputations", 100))
+        _, win, valid = _final(endpoint_id, y, baseline, arm, w8, w16, rng, cfg.get("imputations", 100), cfg.get("endpoint_imputation"))
         if valid:
             wins.append(win)
-    return {**fe.probability(wins), "scenario_effect":prior["effect_mean"],
+    return {**fe.probability(wins), "invalid_trials":draws-len(wins), "scenario_effect":prior["effect_mean"],
             "valid_trials":len(wins), "completion_probability":completion, "target":cfg["target"]}
 
 
@@ -236,13 +283,14 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
     zero_alpha, zero_beta = npi_zero_posterior(p, cfg) if endpoint_id == "npi_x_9" else (0, 1)
     zero_draws = rng.beta(zero_alpha, zero_beta, M) if endpoint_id == "npi_x_9" else np.zeros(M)
     zero_mean = zero_alpha/(zero_alpha+zero_beta)
-    interim = {visit:interim_update(p, cutoff, visit, cfg[f"interim{visit}_prior"]) for visit in (8,16)} if endpoint_id == "npi_x_9" else {}
+    interim = {visit:interim_update(p, cutoff, visit, cfg[f"interim{visit}_prior"]) for visit in (8,16)}
     interim_draws = {visit:rng.beta(v["alpha"],v["beta"],M) for visit,v in interim.items()}
     scale_mean = float(scales @ posterior)
     path = fe.interim_path(p, cfg, "npi_x_9") if endpoint_id == "npi_x_9" else None
+    ordinal_path = ordinal_interim_path(p, cfg) if endpoint_id == "cibic_plus" else None
     power = _power(spec, cfg, prior, float(completion.mean()), M, seed+1000000,
                    scale=scale_mean, zero_mass=zero_mean,
-                   interim_rates=tuple(float(interim_draws[v].mean()) for v in (8,16)) if interim else (.5,.5), path=path)
+                   interim_rates=tuple(float(interim_draws[v].mean()) for v in (8,16)), path=path, ordinal_path=ordinal_path)
     results = {}
     for stop in ("target", "calendar"):
         horizon = 104 if stop == "target" else cfg["calendar_horizon_weeks"]
@@ -253,6 +301,10 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
         times = np.zeros(M) if remaining == 0 else np.where(hit, (cumulative >= remaining).argmax(axis=1)+1, np.nan)
         future_n = cumulative[:, -1]
         contrasts, wins, ae_counts, missing_counts, readout_weeks = [], [], [], [], []
+        diagnostic_diffs, diagnostic_wins = [], []
+        sensitivity = {f"delta_{d}":[] for d in ((1, 2) if endpoint_id == "cibic_plus" else (2, 4))}
+        fmi, observed_counts, completed_counts, zero_fractions = [], [], [], []
+        invalid_reasons, reduced_pools, degenerate_trials, history_fallbacks = {}, 0, 0, []
         for m in range(M):
             nnew = int(future_n[m])
             effect, intercept, scale = effects[grid_indices[m]], intercepts[grid_indices[m]], scales[grid_indices[m]]
@@ -263,29 +315,52 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
                 empirical = known_base[np.isfinite(known_base)]
                 newbase = rng.choice(empirical, nnew) if len(empirical) else np.expm1(np.clip(rng.normal(1.7, 1.0, nnew), 0, math.log(109)))
                 baseline = np.concatenate([np.where(np.isfinite(known_base), known_base, 5.0), newbase])
-            arm = np.concatenate([_conditional_arms(p, endpoint_id, effect, intercept, cfg, rng, center, scale, zero_mean),
+            arm = np.concatenate([_conditional_arms(p, endpoint_id, effect, intercept, cfg, rng, center, scale, zero_draws[m]),
                                   rng.choice(3, nnew, p=cfg["allocation"])])
             y = sample_outcomes(endpoint_id, baseline, arm, effect, intercept, cfg, rng, center, scale,
                                 zero_mass=zero_draws[m]).astype(float)
             w8 = np.full(len(y), np.nan); w16 = np.full(len(y), np.nan)
+            if endpoint_id == "cibic_plus":
+                w8 = sample_ordinal_interim(y, ordinal_path["8"], rng)
+                w16 = sample_ordinal_interim(y, ordinal_path["16"], rng)
             if endpoint_id == "npi_x_9":
                 w8 = baseline + path["8"]["fraction"]*(y-baseline) + rng.normal(0, path["8"]["sd"], len(y))
                 w16 = baseline + path["16"]["fraction"]*(y-baseline) + rng.normal(0, path["16"]["sd"], len(y))
             if endpoint_id == "npi_x_9":
                 w8 = np.clip(w8, 0, 108)
                 w16 = np.clip(w16, 0, 108)
-                for visit, values in ((8, w8), (16, w16)):
-                    values[rng.random(len(values)) > interim_draws[visit][m]] = np.nan
-                    known = p[f"week{visit}"].to_numpy(float)
-                    values[:len(p)][np.isfinite(known)] = known[np.isfinite(known)]
-                    past = (p.entry_date + pd.Timedelta(days=visit*7+7) <= cutoff).to_numpy()
-                    values[:len(p)][past & ~np.isfinite(known)] = np.nan
+            for visit, values in ((8, w8), (16, w16)):
+                values[rng.random(len(values)) > interim_draws[visit][m]] = np.nan
+                known = p[f"week{visit}"].to_numpy(float)
+                values[:len(p)][np.isfinite(known)] = known[np.isfinite(known)]
+                past = (p.entry_date + pd.Timedelta(days=visit*7+7) <= cutoff).to_numpy()
+                values[:len(p)][past & ~np.isfinite(known)] = np.nan
             keep = rng.random(len(y)) < completion[m]
             keep[:len(p)][mature] = observed[mature]
             keep[:len(p)][observed] = True
             y[:len(p)][observed] = p.week24.to_numpy(float)[observed]
             y[~keep] = np.nan
-            contrast, win, valid = _final(endpoint_id, y, baseline, arm, w8, w16, rng, cfg.get("imputations", 100))
+            analysis = _final_result(endpoint_id, y, baseline, arm, w8, w16, rng,
+                                     cfg.get("imputations", 100), cfg.get("endpoint_imputation"), sensitivity=True)
+            contrast, win, valid = analysis["difference"], analysis["success"], analysis["valid"]
+            if valid:
+                fmi.append(analysis["fraction_missing_information"])
+                d = analysis["diagnostics"]
+                observed_counts.append(d["observed"]); completed_counts.append(d["completed_rows"])
+                if d.get("imputed_zero_fraction") is not None:
+                    zero_fractions.append(d["imputed_zero_fraction"])
+                reduced_pools += int(d.get("reduced_donor_pools", 0) > 0)
+                history_fallbacks.append(d.get("history_fallback_patients",0))
+                degenerate_trials += int(analysis.get("degenerate", False))
+                for label, result in analysis["sensitivities"].items():
+                    if result["valid"]:
+                        sensitivity[label].append(result["success"])
+            else:
+                reason = analysis.get("reason", "invalid_analysis")
+                invalid_reasons[reason] = invalid_reasons.get(reason, 0) + 1
+            odiff, owin, ovalid = _observed_final(endpoint_id, y, baseline, arm)
+            if ovalid:
+                diagnostic_diffs.append(odiff); diagnostic_wins.append(owin)
             contrasts.append(contrast); wins.append(win)
             if on_draw:
                 on_draw(stop, m, M, contrast, win)
@@ -305,6 +380,18 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
             "predictive_difference":fe.summary(contrasts),
             "success_probability":fe.probability(np.asarray(wins)[valid]),
             "valid_trials":int(valid.sum()), "dropout":fe.summary(missing_counts),
+            "invalid_trials":int(M-valid.sum()), "invalid_reasons":invalid_reasons,
+            "missing_data_sensitivity":{label:{**fe.probability(values), "valid_trials":len(values)} for label,values in sensitivity.items()},
+            "sensitivity_labels":{label:f"{label.split('_')[1]} {'rating categories' if endpoint_id == 'cibic_plus' else 'raw NPI-X points'} worse" for label in sensitivity},
+            "observed_case_diagnostic":{"success_probability":fe.probability(diagnostic_wins),
+                                        "predictive_difference":fe.summary(diagnostic_diffs), "valid_trials":len(diagnostic_wins)},
+            "imputation_diagnostics":{"fraction_missing_information":fe.summary(fmi),
+                                      "observed_comparison_patients":fe.summary(observed_counts),
+                                      "completed_comparison_rows":fe.summary(completed_counts),
+                                      "imputed_zero_fraction":fe.summary(zero_fractions) if zero_fractions else None,
+                                      "trials_with_reduced_donor_pools":reduced_pools,
+                                      "history_fallback_patients":fe.summary(history_fallbacks),
+                                      "degenerate_trials":degenerate_trials},
             "affected_subjects_forecast":fe.summary(ae_counts),
             "readout_weeks_from_cutoff":fe.summary(readout_weeks),
             "readout_dates_p10_p50_p90":[str((cutoff+pd.Timedelta(weeks=float(w))).date()) for w in np.quantile(readout_weeks,[.1,.5,.9])],
@@ -335,7 +422,16 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
     else:
         checks = {"n":len(observed_values), "status":"insufficient_data"}
     return {"status":"ok", "endpoint_id":endpoint_id,
-            "analysis":{"method":spec["analysis"], "benchmark":"exploratory endpoint-specific, not overall trial success"},
+            "analysis":{"version":ANALYSIS_VERSION, "method":spec["analysis"], "imputations":cfg.get("imputations",100),
+                        "missingness":"exchangeable within simulated arm and most recent recorded change category; sparse cells fall back to arm" if endpoint_id == "cibic_plus" else "MAR given arm, baseline and available earlier scores; within-arm predictive mean matching",
+                        "test_estimand":"P(high rating > placebo rating) + 0.5 P(tie), null 0.5" if endpoint_id == "cibic_plus" else "baseline-adjusted log(1 + score) difference",
+                        "death_handling":"missing outcome under exploratory benchmark; no death-specific estimand",
+                        "benchmark":"exploratory endpoint-specific, not overall trial success",
+                        "limitations":["Imputation adds assumptions, not observed patients; actual arms remain excluded.",
+                            "CIBIC+ uses recorded Week 8/16 ratings, with no baseline score invented. Sparse history cells fall back to arm and depend on the Dirichlet prior." if endpoint_id == "cibic_plus" else
+                            "Donor imputation preserves zeros and observed score support but cannot extrapolate beyond available same-arm donors.",
+                            "Forward completion remains outcome-independent; sensitivity shifts do not identify unobserved deterioration.",
+                            "Model choices were developed retrospectively; weekly parameters use only as-of data."]},
             "prior":grid_summary(effects, prior_mass, axis),
             "updated":grid_summary(effects, posterior, axis),
             "residual_scale_prior_mean":float(scales @ prior_mass),
@@ -349,4 +445,4 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
             "safety":{"observed_affected":affected,"person_weeks":exposure,
                       "hazard_posterior_mean":float(hazard.mean()),
                       "forecast":results["target"]["affected_subjects_forecast"]},
-            "interim_path":path, "power":power, "stopping_scenarios":results}
+            "interim_path":path, "ordinal_interim":ordinal_path, "power":power, "stopping_scenarios":results}
