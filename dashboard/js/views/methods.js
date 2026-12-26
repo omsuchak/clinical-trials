@@ -28,7 +28,7 @@ function overview() {
 
 function data() {
   const m = D.weekly.metadata;
-  return `<p>Source: the CDISC pilot study, a completed Phase 2 xanomeline trial. Each week sees only records available by then: assumed ${m.followup_lag_days} days after a visit and ${m.ae_lag_days} days after an AE.</p>
+  return `<p>Source: the CDISC pilot study, a completed Phase 2 xanomeline trial. Each week sees only records available by then: assumed ${m.followup_lag_days} days after a visit.${m.ae_availability ? ` AEs: ${esc(m.ae_availability)}.` : ""}</p>
     <p><b>Blinding.</b> Everything is pooled. The model never reads real treatment assignments.</p>`;
 }
 

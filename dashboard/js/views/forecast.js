@@ -149,7 +149,7 @@ function missingPanel(ep, r, st) {
   } else if (sens) {
     parts.push(`<table class="cmp"><thead><tr><th>What if high-dose dropouts actually did…</th><th>Success</th></tr></thead><tbody>
       <tr class="on"><td>The same as similar patients who stayed <span class="muted">(main analysis)</span></td><td>${pct(st.success_probability.p, 1)}</td></tr>
-      ${Object.entries(sens).map(([key, value]) => `<tr><td>${esc(st.sensitivity_labels?.[key] || `${key.split("_")[1]} points worse than that`)}</td><td>${pct(value.p, 1)}</td></tr>`).join("")}
+      ${Object.entries(sens).map(([key, value]) => `<tr><td>${esc(st.sensitivity_labels?.[key]?.replace(/^1 rating categories/, "1 rating category").replace(/^1 raw NPI-X points/, "1 raw NPI-X point") || `${key.split("_")[1]} points worse than that`)}</td><td>${pct(value.p, 1)}</td></tr>`).join("")}
       ${oc ? `<tr><td class="muted">Check: ignore dropouts, use only patients with a score</td><td class="muted">${pct(oc.success_probability.p, 1)}</td></tr>` : ""}
     </tbody></table>
     <p class="note">Only imputed high-dose scores are worsened, up to the scale maximum. The shifts are illustrative.</p>`);
