@@ -25,7 +25,7 @@ function observed(key) {
   switch (key) {
     case "arrival": return pc.recruitment.weeks ? `${int(pc.recruitment.entries)} patients in ${int(pc.recruitment.weeks)} weeks (${dec(pc.recruitment.entries / pc.recruitment.weeks, 1)} per week)` : "";
     case "completion": return frac(pc.completion.completed, pc.completion.completed + pc.completion.missing, "mature patients");
-    case "ae_risk": return pc.safety.person_weeks ? `${int(pc.safety.affected)} first AEs over ${int(pc.safety.person_weeks)} patient-weeks (${sig(pc.safety.affected / pc.safety.person_weeks)} per week)` : "none yet";
+    case "ae_risk": return pc.safety.person_weeks ? `${int(pc.safety.affected)} patients with an AE over ${int(pc.safety.person_weeks)} patient-weeks (${sig(pc.safety.affected / pc.safety.person_weeks)} per week)` : "none yet";
     default: return "";
   }
 }
@@ -63,11 +63,11 @@ function effectSection() {
   const lo = Math.min(...valid.map(([, p]) => p.mean - 4 * p.sd)), hi = Math.max(...valid.map(([, p]) => p.mean + 4 * p.sd));
   const chart = valid.length ? priorCurves({ curves: valid.map(([k, p]) => ({ c: curve("normal", p, lo, hi), color: PRESET_COLORS[k] || "#9ca3af", width: k === active ? 2.6 : 1.4 })), marker: 0, markerLabel: "no effect", xFmt: v => sig(v) }) : "";
   const edited = Object.keys(presets).some(k => isEdited(ep.id, k));
-  return `<section class="b-sec"><h3>Treatment effect priors${info("Normal priors on the high-dose minus placebo effect in this endpoint's model units. While the trial is blinded, pooled data say little about the difference between arms, so early forecasts stay close to the prior.")}</h3>
-    <div class="unit">${esc(ep.effect_unit)} · negative favors high dose · edit the three scenarios, then pick the one to forecast</div>
+  return `<section class="b-sec"><h3>Treatment effect priors${info("High dose minus placebo. Blinded data say little about it, so early forecasts stay close to the prior.")}</h3>
+    <div class="unit">${esc(ep.effect_unit)} · negative favors high dose</div>
     <table class="preset-table"><thead><tr><th>Scenario</th><th>Mean</th><th>SD</th><th class="num">90% range</th><th class="num">P(favors high dose)</th></tr></thead><tbody>${rows}</tbody></table>
     ${chart}
-    <p class="b-note">These definitions drive the prior buttons, the Forecast and the Compare starters.${edited ? " Edited priors run live, since the saved weekly forecasts use the defaults." : ""}</p>
+    <p class="b-note">Used by Forecast and Compare.${edited ? " Edited priors need a live run." : ""}</p>
     ${edited ? `<button class="link" data-act="reset-presets">Reset ${esc(SHORT_NAME[ep.id] || ep.name)} priors to defaults</button>` : ""}
   </section>`;
 }
@@ -126,7 +126,7 @@ function designSection() {
       <div class="ctl">${num("seed", s.seed, { label: "Seed", min: 0, step: 1 })}</div>
     </div>
     ${tErr || hErr ? `<p class="b-err">${esc(tErr || hErr)}</p>` : ""}
-    <p class="b-note">Results are reported for two stopping rules: <b>enrollment target</b> (recruit until the target, for at most 2 years) and <b>calendar limit</b> (stop after the set number of weeks, or earlier if the target is reached). More simulated trials reduce Monte Carlo error but take longer.</p>
+    <p class="b-note"><b>Enrollment target</b>: recruit to the target, at most 2 years. <b>Calendar limit</b>: stop after the set weeks or at the target. More trials mean less noise but slower runs.</p>
   </section>`;
 }
 
@@ -144,7 +144,7 @@ export function builderErrors() {
 export function renderBuilder() {
   const errs = builderErrors();
   return `<h2>Scenario</h2>
-    <p class="b-lede">Choose the endpoint, define the three effect scenarios and set the operational assumptions. Changes apply immediately. Defaults are broad, illustrative assumptions. ${info(D.presets.operational_rationale + " " + D.presets.effect_rationale)}</p>
+    <p class="b-lede">Changes apply immediately. Defaults are broad and illustrative. ${info(D.presets.operational_rationale + " " + D.presets.effect_rationale)}</p>
     ${endpointSection()}
     ${effectSection()}
     <section class="b-sec"><h3>Operational priors</h3>${opKeysFor(state.scenario.endpoint_id).map(opRow).join("")}</section>
