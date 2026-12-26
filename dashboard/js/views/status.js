@@ -1,8 +1,8 @@
 import { D, at } from "../data.js";
 import { state } from "../state.js";
 import { int, pct, monthYear } from "../fmt.js";
-import { lineChart, meanChart, bars, C } from "../charts.js";
-import { kpi, panel } from "./ui.js";
+import { lineChart, meanChart, bars, miniBars, C } from "../charts.js";
+import { kpi, panel, hoverKpi } from "./ui.js";
 
 const ADAS_VISITS = ["BASELINE", "WEEK 8", "WEEK 16", "WEEK 24"];
 const NOT_EXITS = new Set(["COMPLETED", "FINAL LAB VISIT", "FINAL RETRIEVAL VISIT", "SCREEN FAILURE"]);
@@ -22,7 +22,17 @@ function operations(weeks, i) {
       ${kpi("Patients enrolled", int(w.cumulative_treatment_entries), `of ${target} target`, delta(w.new_treatment_entries))}
       ${kpi("Screened", int(w.cumulative_screened), sf === null ? "" : `${pct(sf)} failed screening`, delta(w.new_screened))}
       ${kpi("Enrollment pace", last8 === null ? "—" : last8.toFixed(1), "patients per week, last 8 weeks")}
-      ${kpi("Sites with patients", int(w.sites_seen_to_date), `${int(w.screening_pending)} awaiting screening result`)}
+      ${(() => {
+        const sites = Object.entries(w.patients_by_site || {}).sort((a, z) => z[1] - a[1]);
+        const card = sites.length ? (() => {
+          // Site IDs share a leading digit (701-718); label bars with the distinct part to keep them readable.
+          const ids = sites.map(([k]) => k), common = ids.every(k => k.length === ids[0].length && k[0] === ids[0][0]) ? 1 : 0;
+          const sorted = [...ids].sort();
+          return miniBars({ labels: ids.map(k => k.slice(common)), values: sites.map(([, v]) => v), height: 96,
+            title: `Patients per site (${sorted[0]}–${sorted.at(-1)}) · ${sites.length} sites` });
+        })() : `<div class="hover-note">No patients enrolled yet</div>`;
+        return hoverKpi(kpi("Sites with patients", int(w.sites_seen_to_date), `${int(w.screening_pending)} awaiting screening result`), card, "Hover for patients per site");
+      })()}
     </div>
     ${panel("Enrollment", lineChart({
       labels: weeks.slice(0, i + 1).map(x => monthYear(x.cutoff_date)),
@@ -53,7 +63,11 @@ function patients(weeks, i) {
   return `<section class="sub" id="patients">
     <h2 class="sub-title">Patients <span>pooled across treatment arms</span></h2>
     <div class="kpis">
-      ${kpi("Mean age", b.n ? String(Math.round(b.age_mean)) : "—", b.n ? `${pct(female)} female` : "")}
+      ${(() => {
+        const h = b.age_hist || {}, labels = Object.keys(h), values = Object.values(h);
+        const card = b.n ? miniBars({ labels, values, height: 96, title: `Age at entry · ${int(b.n)} patients` }) : `<div class="hover-note">No patients enrolled yet</div>`;
+        return hoverKpi(kpi("Mean age", b.n ? String(Math.round(b.age_mean)) : "—", b.n ? `${pct(female)} female` : ""), card, "Hover for age distribution");
+      })()}
       ${kpi("Week 24 assessments", int(pairs), "primary endpoint scores received", delta(pc && pcPrev ? pc.effect.pairs - pcPrev.effect.pairs : 0))}
       ${kpi("Completed the study", int(disp.COMPLETED || 0), `${int(nExits)} early discontinuation events`)}
       ${kpi("Patients with an AE", int(pc ? pc.safety.affected : null), `since starting treatment · ${int(w.ae_serious_rows)} serious AEs`)}
