@@ -6,6 +6,16 @@ from build_enrollment_tables import RAW, OUT
 from build_followup_tables import dated_table
 
 
+AGE_BINS = [0, 60, 65, 70, 75, 80, 85, 200]
+AGE_LABELS = ["<60", "60-64", "65-69", "70-74", "75-79", "80-84", "85+"]
+
+
+def age_hist(ages):
+    """Pooled counts of entered patients by five-year age band."""
+    binned = pd.cut(ages.dropna(), AGE_BINS, right=False, labels=AGE_LABELS)
+    return {label: int((binned == label).sum()) for label in AGE_LABELS}
+
+
 def main():
     follow = OUT / "followup"
     weekly = pd.read_csv(OUT / "enrollment_weekly.csv")
@@ -39,7 +49,9 @@ def main():
         rows.append({
             **w,
             "baseline_entered": {"n":len(baseline), "age_mean":round(float(baseline.AGE.mean()), 2) if len(baseline) and baseline.AGE.notna().any() else None,
-                                 "sex_counts":counts(baseline.SEX), "race_counts":counts(baseline.RACE)},
+                                 "sex_counts":counts(baseline.SEX), "race_counts":counts(baseline.RACE),
+                                 "age_hist":age_hist(baseline.AGE)},
+            "patients_by_site":{str(k): int(v) for k, v in p.site_id.value_counts().sort_index().items()},
             "visits_received_rows":len(v),
             "visits_by_label":counts(v.VISIT),
             "adas_totals_by_visit":by_visit,

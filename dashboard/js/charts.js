@@ -238,3 +238,19 @@ export function splitHistogram({ values, flags, height = 190, xFmt = v => dec(v,
   g += xAxis(f, X, ticks(lo, hi, 6), xFmt);
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img" aria-label="Final effect estimates">${g}</svg>`;
 }
+
+
+// Small labelled column chart for hover cards (counts per category).
+export function miniBars({ labels, values, height = 120, title = "" }) {
+  const f = frame(300, height, { l: 6, r: 6, t: title ? 30 : 14, b: 30 });
+  const max = Math.max(...values, 1), n = values.length, slot = f.iw / n, bw = Math.max(slot * 0.72, 2), base = f.m.t + f.ih;
+  let g = title ? `<text x="${f.m.l}" y="12" fill="${C.ink}" font-weight="600">${esc(title)}</text>` : "";
+  values.forEach((v, i) => {
+    const x = f.m.l + slot * i + (slot - bw) / 2, h = v / max * f.ih;
+    g += `<rect x="${x}" y="${base - h}" width="${bw}" height="${h}" rx="1.5" fill="${C.accent}"/>`;
+    if (v) g += `<text x="${x + bw / 2}" y="${base - h - 3}" text-anchor="middle" font-size="9">${v}</text>`;
+    g += `<text x="${x + bw / 2}" y="${f.H - 16}" text-anchor="middle" font-size="9">${esc(labels[i])}</text>`;
+  });
+  g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${base}" y2="${base}" stroke="${C.axis}"/>`;
+  return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img">${g}</svg>`;
+}

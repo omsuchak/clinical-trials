@@ -12,6 +12,11 @@ export function kpi(label, value, sub = "", delta = "", kind = "") {
     ${sub ? `<div class="kpi-sub">${esc(sub)}</div>` : ""}</div>`;
 }
 
+// A KPI that reveals a small chart when hovered or focused.
+export function hoverKpi(kpiHtml, cardHtml, hint = "Hover for distribution") {
+  return `<div class="hover-kpi" tabindex="0">${kpiHtml.replace('<div class="kpi">', `<div class="kpi"><span class="hover-hint">${esc(hint)}</span>`)}<div class="hover-card">${cardHtml}</div></div>`;
+}
+
 export function panel(title, body, { aside = "", tip = "", cls = "" } = {}) {
   return `<section class="panel ${cls}"><header><h3>${esc(title)}${tip ? info(tip) : ""}</h3>${aside ? `<span class="aside">${aside}</span>` : ""}</header>${body}</section>`;
 }
