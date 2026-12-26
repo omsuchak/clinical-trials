@@ -123,7 +123,7 @@ function placeholder(s, ep) {
     const trace = traces.get(key);
     if (trace && (trace.target.s.length || trace.calendar.s.length)) return simulationPanels(trace, CONTRAST[ep.id] || { label: "", fmt: v => dec(v, 2) }, true);
     const secs = Math.round((Date.now() - (state.runStarted[key] || Date.now())) / 1000);
-    return `<div class="run-card"><span class="spinner"></span><div><b>Preparing ${int(s.draws)} simulated trials for ${esc(longDate(cut))}…</b><span>${secs}s elapsed. Updating the priors with data to this week.</span></div></div>`;
+    return `<div class="run-card"><span class="spinner"></span><div><b>Preparing ${int(Math.min(s.draws, D.model.max_draws || s.draws))} simulated trials for ${esc(longDate(cut))}…</b><span>${secs}s elapsed. Updating the priors with data to this week.</span></div></div>`;
   }
   const preset = effectPresetOf(s, D.presets);
   const err = state.errors[key];

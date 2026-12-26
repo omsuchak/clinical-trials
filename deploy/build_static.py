@@ -40,7 +40,7 @@ def main():
     # --live: the host also runs the forecast API (Vercel functions), so live runs stay enabled.
     live = "--live" in sys.argv
     (api / "model.json").write_text(json.dumps({"model_version": serve.MODEL_VERSION, "input_hashes": serve.input_hashes(),
-                                                "static": not live, "docs": docs}))
+                                                "static": not live, "docs": docs, **({"max_draws": 500} if live else {})}))
     (OUT / "README.md").write_text("""---
 title: Xanomeline Trial Monitor
 sdk: static
