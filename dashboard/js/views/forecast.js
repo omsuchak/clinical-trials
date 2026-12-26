@@ -34,6 +34,11 @@ function successHistory(ep) {
     `<div class="legend">${presets.map(p => `<span class="key" style="--c:${PRESET_COLORS[p]}"></span>${p[0].toUpperCase() + p.slice(1)}`).join(" ")}<span class="muted">Saved weekly forecasts using the default prior definitions, default operational priors and 300 patients</span></div>`;
 }
 
+const INTERIM_PRIORS = {
+  interim8: { label: "Week 8 completion", family: "beta" },
+  interim16: { label: "Week 16 completion", family: "beta" },
+};
+
 function ranWith(res) {
   const s = state.scenario;
   let eff, ops;
@@ -45,7 +50,10 @@ function ranWith(res) {
     ops = Object.fromEntries(opKeysFor(s.endpoint_id).map(k => [k, toEngine[OP_PRIORS[k].family](D.presets.operational[k])]));
   }
   const rows = [[`Treatment effect (${currentEndpoint().effect_unit})`, `Normal(${sig(eff.effect_mean)}, ${sig(eff.effect_sd)}²)`],
-    ...Object.entries(ops).map(([k, p]) => [OP_PRIORS[k] ? OP_PRIORS[k].label : k, OP_PRIORS[k] ? DIST[OP_PRIORS[k].family].label(p) : JSON.stringify(p)])];
+    ...Object.entries(ops).map(([k, p]) => {
+      const meta = OP_PRIORS[k] || INTERIM_PRIORS[k];
+      return meta ? [meta.label, DIST[meta.family].label(p)] : [k, JSON.stringify(p)];
+    })];
   const design = res.source === "live" ? res.resp.effective_design : { target: 300, calendar_horizon_weeks: 26 };
   return `<table class="kv-table">${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="mono">${esc(v)}</td></tr>`).join("")}
     <tr><td>Design</td><td class="mono">target ${design.target}, ${design.calendar_horizon_weeks}-week limit</td></tr></table>`;
