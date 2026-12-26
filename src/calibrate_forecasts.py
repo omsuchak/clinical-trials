@@ -1,7 +1,7 @@
 """Check the grid inference under its own blinded data generating model."""
 import json
 import numpy as np
-from forecast_engine import CONFIG, DATA, posterior_grid
+from forecast_engine import CONFIG, DATA, EXPORTS, posterior_grid
 
 
 def main():
@@ -27,7 +27,7 @@ def main():
             "central_90_percent_coverage":float(np.mean(cover)),
             "coverage_mc_se":float(np.sqrt(np.mean(cover)*(1-np.mean(cover))/len(cover))),
             "scope":"Algorithm check under model assumptions; does not validate clinical fit"}
-    path=DATA/"dashboard/forecast_calibration.json"
+    path=EXPORTS/"dashboard/forecast_calibration.json"
     path.write_text(json.dumps(result,indent=2)+"\n")
     print(path)
 

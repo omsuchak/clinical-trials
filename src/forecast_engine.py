@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 
 import numpy as np
 import pandas as pd
@@ -28,7 +29,10 @@ def critical_t(df):
             + (79*z**9+776*z**7+1482*z**5-1920*z**3-945*z)/(92160*df**4))
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "derived"
+# Model inputs: the full local tables in derived/, or the trimmed, arm-free copies in model_inputs/
+# (used when hosting). Only aggregate dashboard exports are written to derived/dashboard/.
+DATA = Path(os.environ.get("MODEL_DATA_DIR") or (ROOT / "derived" if (ROOT / "derived/patient_weekly.csv").exists() else ROOT / "model_inputs"))
+EXPORTS = ROOT / "derived"
 CONFIG = ROOT / "config/forecast_scenarios.json"
 
 
@@ -444,7 +448,7 @@ def main():
     parser.add_argument("--week", type=int, help="One based calendar week; omit for all")
     parser.add_argument("--draws", type=int)
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--output", type=Path, default=DATA/"dashboard/forecast_weekly.json")
+    parser.add_argument("--output", type=Path, default=EXPORTS/"dashboard/forecast_weekly.json")
     args = parser.parse_args()
     cfg = json.loads(CONFIG.read_text())
     if args.draws:

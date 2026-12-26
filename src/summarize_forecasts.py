@@ -1,10 +1,10 @@
 """Create dashboard aggregates from the forecast export."""
 import json
-from forecast_engine import DATA, digest
+from forecast_engine import DATA, EXPORTS, digest
 
 
 def main():
-    path = DATA / "dashboard/forecast_weekly.json"
+    path = EXPORTS / "dashboard/forecast_weekly.json"
     source = json.loads(path.read_text())
     weeks = []
     for week in source["weeks"]:
@@ -36,7 +36,7 @@ def main():
                          "description":"Exploratory blinded forecast summaries with MI final analysis",
                          "missing_week24_note":"Missing endpoint count includes dropout and other missing assessments",
                          "sensitivity_file":"forecast_sensitivity.json"},"weeks":weeks}
-    dest=DATA/"dashboard/forecast_analytics.json"
+    dest=EXPORTS/"dashboard/forecast_analytics.json"
     dest.write_text(json.dumps(result, allow_nan=False, separators=(",",":"))+"\n")
     print(dest)
 

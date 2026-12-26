@@ -16,7 +16,7 @@ from forecast_priors import operational_updates, interim_update
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "config/endpoints.json"
-ASSESSMENTS = ROOT / "derived/followup/assessments_all.csv"
+ASSESSMENTS = fe.DATA / "followup/assessments_all.csv"
 ARM_FIELDS = {"ARM", "ACTARM", "ARMCD", "ACTARMCD", "planned_arm"}
 CIBIC_CUTS = np.array([-2.5, -1.5, -0.5, 0.5, 1.5, 2.5])
 SCALE_PRIORS = {

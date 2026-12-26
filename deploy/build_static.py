@@ -1,9 +1,10 @@
 """Build a static version of the dashboard for free static hosting (Hugging Face static Space).
 
-Static hosting cannot run the Python model, so live runs are disabled and the app shows the saved
-weekly forecasts. GET API routes are exported as .json files; the browser falls back to them.
+GET API routes are exported as .json files; the browser falls back to them. Without --live the
+site is fully static: live runs are disabled and the app shows the saved weekly forecasts. With
+--live the host also serves the forecast API (Vercel Python functions in api/).
 
-Run from the project root: python3 deploy/build_static.py
+Run from the project root: python3 deploy/build_static.py [--live] [--with-docs]
 """
 from pathlib import Path
 import json
@@ -12,21 +13,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "deploy/hf_static"
-# Model version and input hashes, refreshed whenever the build runs where the model inputs exist.
-# CI builds (no patient-level inputs in the repo) reuse the committed snapshot.
-MODEL_SNAPSHOT = ROOT / "derived/dashboard/api_model.json"
 DOCS = ["18_mathematical_methods.pdf", "20_plain_language_guide.pdf", "21_forecast_tab_guide.pdf"]
-
-
-def model_info():
-    try:
-        sys.path.insert(0, str(ROOT / "dashboard"))
-        import serve
-        info = {"model_version": serve.MODEL_VERSION, "input_hashes": serve.engine()["hashes"], "static": True}
-        MODEL_SNAPSHOT.write_text(json.dumps(info, indent=1) + "\n")
-        return info
-    except (ImportError, OSError):  # CI builds have no model inputs or scientific packages
-        return json.loads(MODEL_SNAPSHOT.read_text())
+sys.path.insert(0, str(ROOT / "dashboard"))
+import serve  # noqa: E402  (imports only the standard library at module level)
 
 
 def main():
@@ -37,7 +26,7 @@ def main():
                     ignore=shutil.ignore_patterns("v1", "fixtures", "legacy_v1.html", "serve.py", "__pycache__"))
     (OUT / "derived/dashboard").mkdir(parents=True)
     for f in sorted((ROOT / "derived/dashboard").glob("*.json")):
-        if f.name not in ("forecast_week20_demo.json", "api_model.json"):
+        if f.name != "forecast_week20_demo.json":
             shutil.copy2(f, OUT / "derived/dashboard" / f.name)
     # Write-ups are published only when explicitly requested (python3 deploy/build_static.py --with-docs).
     docs = "--with-docs" in sys.argv and all((ROOT / f).exists() for f in DOCS)
@@ -48,7 +37,10 @@ def main():
     endpoints = json.loads((ROOT / "config/endpoints.json").read_text())["endpoints"]
     (api / "endpoints.json").write_text(json.dumps({"version": 1, "endpoints": endpoints}))
     (api / "prior-presets.json").write_text((ROOT / "config/prior_presets.json").read_text())
-    (api / "model.json").write_text(json.dumps({**model_info(), "static": True, "docs": docs}))
+    # --live: the host also runs the forecast API (Vercel functions), so live runs stay enabled.
+    live = "--live" in sys.argv
+    (api / "model.json").write_text(json.dumps({"model_version": serve.MODEL_VERSION, "input_hashes": serve.input_hashes(),
+                                                "static": not live, "docs": docs}))
     (OUT / "README.md").write_text("""---
 title: Xanomeline Trial Monitor
 sdk: static

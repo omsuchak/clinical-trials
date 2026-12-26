@@ -1,6 +1,6 @@
 """Fixed scenario power surface using the current MI final analysis."""
 import json
-from forecast_engine import CONFIG, DATA, digest, power_simulation
+from forecast_engine import CONFIG, DATA, EXPORTS, digest, power_simulation
 
 
 def power_surface(cfg):
@@ -20,6 +20,6 @@ if __name__ == "__main__":
                         "seed":cfg["seed"]+9000000,"config_hash":digest(CONFIG),
                         "analysis":"exploratory MI ANCOVA; independent Week 24 dropout; Week 8 and 16 availability fixed at 0.5",
                         "target":cfg["target"]},"cells":power_surface(cfg)}
-    path=DATA/"dashboard/forecast_sensitivity.json"
+    path=EXPORTS/"dashboard/forecast_sensitivity.json"
     path.write_text(json.dumps(result, indent=2)+"\n")
     print(path)

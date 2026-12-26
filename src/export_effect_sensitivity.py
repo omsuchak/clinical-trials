@@ -52,7 +52,7 @@ def main():
     out = {"cutoff_date": args.cutoff, "scenario": args.scenario, "prior": scenario, "n": int(len(z)),
            "observed_pooled_sd": float(z.std(ddof=1)), "rows": rows,
            "note": "Updated ADAS-Cog effect (high dose minus placebo) under one changed assumption at a time."}
-    path = fe.DATA / "dashboard/effect_sensitivity.json"
+    path = fe.EXPORTS / "dashboard/effect_sensitivity.json"
     path.write_text(json.dumps(out, indent=1) + "\n")
     print(path)
 

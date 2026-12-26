@@ -48,7 +48,7 @@ def main():
                        "posterior": updated["safety"]},
             "effect": {"pairs": int(observed.sum())},
         })
-    out = fe.DATA / "dashboard/prior_checks.json"
+    out = fe.EXPORTS / "dashboard/prior_checks.json"
     out.write_text(json.dumps({"metadata": {"version": 1, "config": "config/forecast_scenarios.json",
         "rules": {"recruitment": "Gamma(shape + entries, rate + elapsed weeks), entries per week",
                   "completion": "Beta(alpha + completed, beta + missing) among patients >= maturity_days past entry",

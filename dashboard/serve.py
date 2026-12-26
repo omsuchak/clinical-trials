@@ -24,10 +24,34 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 DRAWS = 2000
+# Hosted deployments cap simulated trials per run so requests finish within platform time limits.
+MAX_DRAWS = int(os.environ.get("MAX_DRAWS", 4000))
 MODEL_VERSION = "exploratory-mi-v4"
 MAX_BODY = 64 * 1024
 _engine = {}
 _lock = threading.Lock()
+
+
+def data_dir():
+    # Mirrors forecast_engine.DATA without importing the scientific stack.
+    env = os.environ.get("MODEL_DATA_DIR")
+    if env:
+        return Path(env)
+    return ROOT / "derived" if (ROOT / "derived/patient_weekly.csv").exists() else ROOT / "model_inputs"
+
+
+def input_hashes():
+    """SHA-256 of every model input and source file, for detecting stale saved results."""
+    import hashlib
+    data = data_dir()
+    ae = data / "followup/ae_onsets.csv"
+    files = {f"data/{rel}": data / rel for rel in ["patient_weekly.csv", "enrollment_weekly.csv",
+             "followup/assessments_adas.csv", "followup/assessments_all.csv", "followup/disposition.csv"]}
+    files["data/ae"] = ae if ae.exists() else ROOT / "cdiscpilot_update2/SDTM/ae.xpt"
+    for rel in ["config/forecast_scenarios.json", "config/endpoints.json", "src/forecast_engine.py",
+                "src/endpoint_engine.py", "src/final_analysis.py", "src/forecast_priors.py", "dashboard/serve.py"]:
+        files[rel] = ROOT / rel
+    return {k: "sha256:" + hashlib.sha256(v.read_bytes()).hexdigest() for k, v in files.items()}
 
 
 def engine():
@@ -37,16 +61,8 @@ def engine():
             import endpoint_engine as ee
             cfg = json.loads(fe.CONFIG.read_text())
             patients, q, weeks = fe.load_blinded()
-            sources = [fe.CONFIG, ee.REGISTRY, fe.DATA / "patient_weekly.csv",
-                       fe.DATA / "enrollment_weekly.csv", ee.ASSESSMENTS,
-                       fe.DATA / "followup/assessments_adas.csv",
-                       fe.AE_ONSETS if fe.AE_ONSETS.exists() else fe.ROOT / "cdiscpilot_update2/SDTM/ae.xpt",
-                       fe.ROOT / "src/forecast_engine.py", fe.ROOT / "src/endpoint_engine.py",
-                       fe.ROOT / "src/final_analysis.py", fe.ROOT / "src/forecast_priors.py",
-                       fe.ROOT / "dashboard/serve.py"]
             _engine.update(fe=fe, ee=ee, cfg=cfg, patients=patients, q=q,
-                           weeks=weeks, safety=fe.load_safety(), endpoints={},
-                           hashes={str(p.relative_to(fe.ROOT)):fe.digest(p) for p in sources})
+                           weeks=weeks, safety=fe.load_safety(), endpoints={}, hashes=input_hashes())
         return _engine
 
 
@@ -102,6 +118,8 @@ def run_forecast_v2(body, on_draw=None):
     draws = int(body.get("draws", DRAWS))
     if not 1 <= draws <= 4000:
         raise ValueError("draws must be between 1 and 4000")
+    capped = draws > MAX_DRAWS
+    draws = min(draws, MAX_DRAWS)
     seed = int(body.get("seed", e["cfg"]["seed"] + (cutoffs.index(cut)+1)*100 + 50))
     if not 0 <= seed < 2**32:
         raise ValueError("seed must be a 32-bit nonnegative integer")
@@ -145,6 +163,8 @@ def run_forecast_v2(body, on_draw=None):
     warnings = ["Endpoint probabilities are separate exploratory benchmarks, not overall trial success.",
                 "Weekly treatment assignment remains blinded; latent arms are simulated internally.",
                 "Operational default priors are weak modeling assumptions, not independent trial evidence."]
+    if capped:
+        warnings.append(f"This hosted version runs at most {MAX_DRAWS} simulated trials per forecast; run locally for more.")
     if result["prior"]["mass"][0] + result["prior"]["mass"][-1] > .01:
         warnings.append("Effect prior has material mass at the inference grid boundary.")
     return {"version":2, "cutoff_date":cut, "endpoint":spec, "draws":draws, "seed":seed,
@@ -241,7 +261,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif self.path == "/api/prior-presets":
             payload = json.loads((ROOT / "config/prior_presets.json").read_text())
         elif self.path == "/api/model":
-            payload = {"model_version":MODEL_VERSION, "input_hashes":engine()["hashes"]}
+            payload = {"model_version":MODEL_VERSION, "input_hashes":input_hashes()}
         else:
             return super().do_GET()
         if self.path in ("/api/endpoints", "/api/prior-presets", "/api/model"):

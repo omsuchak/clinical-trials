@@ -1,5 +1,6 @@
 # Write-ups are added later in their final form
 *.md
+!README.md
 *.tex
 *.pdf
 *.aux
@@ -9,7 +10,7 @@
 *.fls
 *.fdb_latexmk
 
-# Raw SDTM files and patient-level derived tables stay local
+# Raw SDTM files and full patient-level tables stay local; model_inputs/ holds trimmed, arm-free copies
 cdiscpilot_update2/
 derived/*
 !derived/dashboard/
@@ -23,3 +24,5 @@ deploy/hf_space/
 __pycache__/
 *.pyc
 .DS_Store
+archive/
+.vercel
