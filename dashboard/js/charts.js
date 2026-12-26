@@ -11,7 +11,34 @@ function ticks(lo, hi, n = 4) {
   return out;
 }
 
-function frame(W, H, m) { return { W, H, m, iw: W - m.l - m.r, ih: H - m.t - m.b }; }
+function frame(W, H, m, annotations = 0) {
+  const band = annotations * 18;
+  return { W, H: H + band, m: { ...m, t: m.t + band }, iw: W - m.l - m.r, ih: H - m.t - m.b };
+}
+
+function xAxis(f, X, vals, fmt, bottom = 8) {
+  const seen = new Set();
+  return vals.map(v => {
+    const label = fmt(v);
+    if (seen.has(label)) return "";
+    seen.add(label);
+    const x = X(v), anchor = x < 44 ? "start" : x > f.W - 44 ? "end" : "middle";
+    return `<text x="${x}" y="${f.H - bottom}" text-anchor="${anchor}">${esc(label)}</text>`;
+  }).join("");
+}
+
+function annotation(f, x, label, row = 0) {
+  const left = x <= f.W / 2;
+  const labelX = Math.max(8, Math.min(f.W - 8, x + (left ? 5 : -5)));
+  return `<text class="chart-annotation" x="${labelX}" y="${14 + row * 18}" text-anchor="${left ? "start" : "end"}">${esc(label)}</text>`;
+}
+
+const inRange = (v, lo, hi) => isNum(v) && v >= lo && v <= hi;
+
+function markerLine(f, x, label) {
+  return `<line x1="${x}" x2="${x}" y1="${f.m.t}" y2="${f.H - f.m.b}" stroke="${C.ink}" stroke-dasharray="3 3"/>` +
+    (label ? annotation(f, x, label) : "");
+}
 
 function yAxis(f, Y, vals, fmt) {
   return vals.map(v => `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.grid}"/>` +
@@ -26,7 +53,7 @@ const path = (pts) => {
 
 // Time series over weekly cutoffs. labels: array of short x labels, one per point.
 export function lineChart({ series, labels, height = 220, yMin = 0, yMax = null, yFmt = int, refs = [], aria = "" }) {
-  const f = frame(760, height, { l: 44, r: 16, t: 12, b: 28 });
+  const f = frame(760, height, { l: 44, r: 16, t: 12, b: 28 }, refs.length);
   const n = labels.length;
   const all = series.flatMap(s => s.values.filter(isNum)).concat(refs.map(r => r.y));
   const hi = yMax ?? Math.max(...all, 1) * 1.08, lo = yMin;
@@ -35,9 +62,9 @@ export function lineChart({ series, labels, height = 220, yMin = 0, yMax = null,
   const k = Math.max(1, Math.ceil(n / 6));
   for (let i = 0; i < n; i += k) xt.push(i);
   let g = yAxis(f, Y, ticks(lo, hi), yFmt);
-  g += xt.map(i => `<text x="${X(i)}" y="${f.H - 8}" text-anchor="middle">${esc(labels[i])}</text>`).join("");
-  g += refs.map(r => `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(r.y)}" y2="${Y(r.y)}" stroke="${r.color || C.faint}" stroke-dasharray="4 4"/>` +
-    `<text x="${f.W - f.m.r}" y="${Y(r.y) - 6}" text-anchor="end" fill="${r.color || C.muted}">${esc(r.label)}</text>`).join("");
+  g += xAxis(f, X, xt, i => labels[i]);
+  g += refs.map((r, i) => `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(r.y)}" y2="${Y(r.y)}" stroke="${r.color || C.faint}" stroke-dasharray="4 4"/>` +
+    annotation(f, f.W - f.m.r, r.label, i)).join("");
   for (const s of series) {
     g += `<path d="${path(s.values.map((v, i) => [X(i), isNum(v) ? Y(v) : null]))}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`;
     const last = s.values.length - 1;
@@ -49,7 +76,7 @@ export function lineChart({ series, labels, height = 220, yMin = 0, yMax = null,
 // Forecast fan: cumulative entries after the cutoff, 10th to 90th percentile.
 export function bandChart({ band, start, target, height = 200 }) {
   if (!Array.isArray(band) || !band.length) return "";
-  const f = frame(760, height, { l: 44, r: 16, t: 12, b: 28 });
+  const f = frame(760, height, { l: 44, r: 16, t: 12, b: 28 }, 1);
   const n = band.length + 1;
   const pts = [[start, start, start], ...band.map(b => b.p10_p50_p90.map(v => v + start))];
   const hi = Math.max(target, ...pts.map(p => p[2])) * 1.06, lo = Math.min(start, target) * 0.9;
@@ -58,33 +85,36 @@ export function bandChart({ band, start, target, height = 200 }) {
   const bot = pts.map((p, i) => [i, p]).reverse().map(([i, p]) => `L${X(i).toFixed(1)},${Y(p[0]).toFixed(1)}`).join("");
   const k = Math.ceil(n / 6);
   let g = yAxis(f, Y, ticks(lo, hi), int);
-  for (let i = 0; i < n; i += k) g += `<text x="${X(i)}" y="${f.H - 8}" text-anchor="middle">${i ? `+${i} wk` : "now"}</text>`;
+  const xt = Array.from({ length: Math.ceil(n / k) }, (_, i) => i * k);
+  g += xAxis(f, X, xt, i => i ? `+${i} wk` : "now");
   g += `<path d="${top}${bot}Z" fill="${C.accentSoft}" opacity="0.6"/>`;
   g += `<path d="${path(pts.map((p, i) => [X(i), Y(p[1])]))}" fill="none" stroke="${C.accent}" stroke-width="2"/>`;
-  g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(target)}" y2="${Y(target)}" stroke="${C.faint}" stroke-dasharray="4 4"/><text x="${f.W - f.m.r}" y="${Y(target) - 6}" text-anchor="end">target ${target}</text>`;
+  g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(target)}" y2="${Y(target)}" stroke="${C.faint}" stroke-dasharray="4 4"/>` +
+    annotation(f, f.W - f.m.r, `target ${target}`);
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img" aria-label="Enrollment forecast">${g}</svg>`;
 }
 
 export function histogram({ hist, marker = null, markerLabel = "", xFmt = v => dec(v), height = 170, color = C.accent }) {
   if (!hist || !Array.isArray(hist.counts)) return "";
-  const f = frame(760, height, { l: 16, r: 16, t: 16, b: 28 });
   const e = hist.edges, lo = e[0], hi = e[e.length - 1], max = Math.max(...hist.counts, 1);
+  const marked = inRange(marker, lo, hi);
+  const f = frame(760, height, { l: 16, r: 16, t: 16, b: 28 }, marked && markerLabel ? 1 : 0);
   const X = v => f.m.l + (v - lo) / (hi - lo) * f.iw;
   let g = hist.counts.map((c, i) => {
     const h = c / max * f.ih;
     return `<rect x="${X(e[i]) + 0.5}" y="${f.m.t + f.ih - h}" width="${Math.max(X(e[i + 1]) - X(e[i]) - 1, 1)}" height="${h}" fill="${color}" opacity="0.75"/>`;
   }).join("");
-  g += ticks(lo, hi, 6).map(v => `<text x="${X(v)}" y="${f.H - 8}" text-anchor="middle">${xFmt(v)}</text>`).join("");
-  if (isNum(marker) && marker >= lo && marker <= hi)
-    g += `<line x1="${X(marker)}" x2="${X(marker)}" y1="${f.m.t - 6}" y2="${f.m.t + f.ih}" stroke="${C.ink}" stroke-dasharray="3 3"/><text x="${X(marker) + 5}" y="${f.m.t + 4}" fill="${C.ink}">${esc(markerLabel)}</text>`;
+  g += xAxis(f, X, ticks(lo, hi, 6), xFmt);
+  if (marked) g += markerLine(f, X(marker), markerLabel);
   g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${f.m.t + f.ih}" y2="${f.m.t + f.ih}" stroke="${C.axis}"/>`;
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img">${g}</svg>`;
 }
 
 // Prior (filled gray) and updated (blue line) densities on shared x and y axes.
 export function densityPair({ prior, post, marker = null, markerLabel = "", xFmt = v => dec(v), height = 120, means = null }) {
-  const f = frame(560, height, { l: 10, r: 10, t: 14, b: 24 });
   const lo = Math.min(prior.x[0], post ? post.x[0] : Infinity), hi = Math.max(prior.x.at(-1), post ? post.x.at(-1) : -Infinity);
+  const marked = inRange(marker, lo, hi);
+  const f = frame(560, height, { l: 10, r: 10, t: 14, b: 24 }, marked && markerLabel ? 1 : 0);
   const X = v => f.m.l + (v - lo) / (hi - lo) * f.iw;
   // Shared vertical scale: both curves are densities (or grid masses) on the same x grid, so heights compare directly.
   const top = Math.max(...prior.y, ...(post ? post.y : [0])) || 1;
@@ -92,8 +122,7 @@ export function densityPair({ prior, post, marker = null, markerLabel = "", xFmt
   const pp = shape(prior);
   let g = `<path d="M${pp[0][0]},${f.m.t + f.ih}${pp.map(p => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("")}L${pp.at(-1)[0]},${f.m.t + f.ih}Z" fill="${C.prior}" opacity="0.7"/>`;
   if (post) g += `<path d="${path(shape(post))}" fill="none" stroke="${C.accent}" stroke-width="2.2"/>`;
-  if (isNum(marker) && marker >= lo && marker <= hi)
-    g += `<line x1="${X(marker)}" x2="${X(marker)}" y1="${f.m.t - 8}" y2="${f.m.t + f.ih}" stroke="${C.ink}" stroke-dasharray="3 3"/><text x="${X(marker) + 5}" y="${f.m.t + 2}" fill="${C.ink}">${esc(markerLabel)}</text>`;
+  if (marked) g += markerLine(f, X(marker), markerLabel);
   // Prior and updated means: a stem from the axis up to each curve.
   if (means) {
     const at = (c, v) => { const i = c.x.findIndex(x => x >= v); if (i <= 0) return c.y[Math.max(i, 0)] || 0; const t = (v - c.x[i - 1]) / (c.x[i] - c.x[i - 1]); return c.y[i - 1] + t * (c.y[i] - c.y[i - 1]); };
@@ -101,7 +130,7 @@ export function densityPair({ prior, post, marker = null, markerLabel = "", xFmt
     g += stem(prior, means[0], C.muted) + stem(post, means[1], C.accent);
   }
   g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${f.m.t + f.ih}" y2="${f.m.t + f.ih}" stroke="${C.axis}"/>`;
-  g += ticks(lo, hi, 5).map(v => `<text x="${X(v)}" y="${f.H - 6}" text-anchor="middle">${xFmt(v)}</text>`).join("");
+  g += xAxis(f, X, ticks(lo, hi, 5), xFmt, 6);
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img">${g}</svg>`;
 }
 
@@ -133,43 +162,43 @@ export function meanChart({ points, height = 190, yFmt = v => Number.isInteger(v
 
 // Single prior density with its central 90% shaded, for the prior builder.
 export function priorPreview({ c, xFmt = v => dec(v), height = 86, marker = null, markerLabel = "" }) {
-  const f = frame(520, height, { l: 8, r: 8, t: 10, b: 22 });
   const lo = c.x[0], hi = c.x.at(-1), m = Math.max(...c.y) || 1;
+  const marked = inRange(marker, lo, hi);
+  const f = frame(520, height, { l: 8, r: 8, t: 10, b: 22 }, marked && markerLabel ? 1 : 0);
   const X = v => f.m.l + (v - lo) / (hi - lo || 1) * f.iw, Y = v => f.m.t + f.ih - v / m * f.ih;
   const pts = c.x.map((v, i) => [X(v), Y(c.y[i])]);
   const inner = c.x.map((v, i) => [v, i]).filter(([v]) => v >= c.q05 && v <= c.q95).map(([v, i]) => [X(v), Y(c.y[i])]);
   let g = inner.length ? `<path d="M${inner[0][0]},${Y(0)}${inner.map(p => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("")}L${inner.at(-1)[0]},${Y(0)}Z" fill="${C.accentSoft}" opacity="0.7"/>` : "";
   g += `<path d="${path(pts)}" fill="none" stroke="${C.accent}" stroke-width="1.8"/>`;
   g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="${C.axis}"/>`;
-  if (isNum(marker) && marker >= lo && marker <= hi)
-    g += `<line x1="${X(marker)}" x2="${X(marker)}" y1="${f.m.t - 6}" y2="${Y(0)}" stroke="${C.ink}" stroke-dasharray="3 3"/><text x="${X(marker) + 4}" y="${f.m.t + 2}" fill="${C.ink}">${esc(markerLabel)}</text>`;
-  g += ticks(lo, hi, 5).map(v => `<text x="${X(v)}" y="${f.H - 6}" text-anchor="middle">${xFmt(v)}</text>`).join("");
+  if (marked) g += markerLine(f, X(marker), markerLabel);
+  g += xAxis(f, X, ticks(lo, hi, 5), xFmt, 6);
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img">${g}</svg>`;
 }
 
 
 // Several prior densities on one axis (effect preset editor). curves: [{c, color, width, label}]
 export function priorCurves({ curves, xFmt = v => dec(v), height = 120, marker = null, markerLabel = "" }) {
-  const f = frame(520, height, { l: 8, r: 8, t: 12, b: 22 });
   const lo = Math.min(...curves.map(k => k.c.x[0])), hi = Math.max(...curves.map(k => k.c.x.at(-1)));
+  const marked = inRange(marker, lo, hi);
+  const f = frame(520, height, { l: 8, r: 8, t: 12, b: 22 }, marked && markerLabel ? 1 : 0);
   const top = Math.max(...curves.flatMap(k => k.c.y)) || 1;
   const X = v => f.m.l + (v - lo) / (hi - lo || 1) * f.iw, Y = v => f.m.t + f.ih - v / top * f.ih;
   let g = `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="${C.axis}"/>`;
-  if (isNum(marker) && marker >= lo && marker <= hi)
-    g += `<line x1="${X(marker)}" x2="${X(marker)}" y1="${f.m.t - 6}" y2="${Y(0)}" stroke="${C.ink}" stroke-dasharray="3 3"/><text x="${X(marker) + 4}" y="${f.m.t + 2}" fill="${C.ink}">${esc(markerLabel)}</text>`;
   for (const k of curves) g += `<path d="${path(k.c.x.map((v, i) => [X(v), Y(k.c.y[i])]))}" fill="none" stroke="${k.color}" stroke-width="${k.width || 1.6}"/>`;
-  g += ticks(lo, hi, 6).map(v => `<text x="${X(v)}" y="${f.H - 6}" text-anchor="middle">${xFmt(v)}</text>`).join("");
+  if (marked) g += markerLine(f, X(marker), markerLabel);
+  g += xAxis(f, X, ticks(lo, hi, 6), xFmt, 6);
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img">${g}</svg>`;
 }
 
 
 // Running success rate over simulated trials, with a ±2 Monte Carlo SE band. total sets the x-axis length.
 export function convergenceChart({ wins, total, height = 190 }) {
-  const f = frame(520, height, { l: 40, r: 14, t: 12, b: 26 });
   const n = wins.length, N = Math.max(total || n, 1);
+  const f = frame(520, height, { l: 40, r: 14, t: 12, b: 26 }, 1);
   const X = k => f.m.l + k / N * f.iw, Y = v => f.m.t + f.ih - v * f.ih;
   let g = yAxis(f, Y, [0, 0.25, 0.5, 0.75, 1], v => Math.round(v * 100) + "%");
-  g += [0, Math.round(N / 2), N].map(k => `<text x="${X(k)}" y="${f.H - 8}" text-anchor="middle">${k.toLocaleString("en-US")}</text>`).join("");
+  g += xAxis(f, X, [0, Math.round(N / 2), N], k => k.toLocaleString("en-US"));
   if (n) {
     const step = Math.max(1, Math.floor(n / 260)), pts = [];
     let wins_ = 0;
@@ -182,15 +211,15 @@ export function convergenceChart({ wins, total, height = 190 }) {
     g += `<path d="M${up.join("L")}L${lo.join("L")}Z" fill="${C.accentSoft}" opacity="0.55"/>`;
     g += `<path d="M${pts.map(([k, r]) => `${X(k).toFixed(1)},${Y(r).toFixed(1)}`).join("L")}" fill="none" stroke="${C.accent}" stroke-width="2"/>`;
     const [k, r] = pts.at(-1);
-    g += `<circle cx="${X(k)}" cy="${Y(r)}" r="3.5" fill="${C.accent}"/><text x="${Math.min(X(k) + 6, f.W - f.m.r - 30)}" y="${Y(r) - 8}" fill="${C.ink}">${Math.round(r * 1000) / 10}%</text>`;
+    g += `<circle cx="${X(k)}" cy="${Y(r)}" r="3.5" fill="${C.accent}"/>` + annotation(f, X(k), `${Math.round(r * 1000) / 10}%`);
   }
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img" aria-label="Success probability as trials accumulate">${g}</svg>`;
 }
 
 // Histogram of final effect estimates, stacked by whether each simulated trial succeeded.
 export function splitHistogram({ values, flags, height = 190, xFmt = v => dec(v, 1), bins = 30 }) {
-  const f = frame(520, height, { l: 10, r: 10, t: 12, b: 26 });
   const pairs = values.map((v, i) => [v, flags[i]]).filter(([v]) => isNum(v));
+  const f = frame(520, height, { l: 10, r: 10, t: 12, b: 26 }, pairs.length ? 1 : 0);
   if (!pairs.length) return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}"></svg>`;
   let lo = Math.min(...pairs.map(p => p[0]), 0), hi = Math.max(...pairs.map(p => p[0]), 0);
   const pad = (hi - lo) * 0.05 || 1; lo = Math.floor(lo - pad); hi = Math.ceil(hi + pad);
@@ -204,8 +233,8 @@ export function splitHistogram({ values, flags, height = 190, xFmt = v => dec(v,
     if (yes[i]) g += `<rect x="${x}" y="${base - H(yes[i])}" width="${bw}" height="${H(yes[i])}" fill="${C.accent}"/>`;
     if (no[i]) g += `<rect x="${x}" y="${base - H(yes[i]) - H(no[i])}" width="${bw}" height="${H(no[i])}" fill="${C.prior}"/>`;
   }
-  g += `<line x1="${X(0)}" x2="${X(0)}" y1="${f.m.t - 4}" y2="${base}" stroke="${C.ink}" stroke-dasharray="3 3"/><text x="${X(0) + 4}" y="${f.m.t + 6}" fill="${C.ink}">no difference</text>`;
+  g += markerLine(f, X(0), "no difference");
   g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${base}" y2="${base}" stroke="${C.axis}"/>`;
-  g += ticks(lo, hi, 6).map(v => `<text x="${X(v)}" y="${f.H - 8}" text-anchor="middle">${xFmt(v)}</text>`).join("");
+  g += xAxis(f, X, ticks(lo, hi, 6), xFmt);
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img" aria-label="Final effect estimates">${g}</svg>`;
 }
