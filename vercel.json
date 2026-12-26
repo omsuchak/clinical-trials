@@ -2,17 +2,23 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "MODEL_DATA_DIR=model_inputs python3 deploy/build_static.py --live",
+  "buildCommand": "MODEL_DATA_DIR=model_inputs python3 deploy/build_static.py --live --with-docs",
   "outputDirectory": "deploy/hf_static",
   "cleanUrls": true,
   "functions": {
     "api/forecast.py": {
       "maxDuration": 60,
-      "includeFiles": "{dashboard/serve.py,src/forecast_engine.py,src/endpoint_engine.py,src/final_analysis.py,src/forecast_priors.py,config/**,model_inputs/**}"
+      "includeFiles": "{dashboard/serve.py,src/forecast_engine.py,src/endpoint_engine.py,src/final_analysis.py,src/endpoint_imputation.py,src/forecast_priors.py,config/**,model_inputs/**}"
     }
   },
   "rewrites": [
-    { "source": "/api/forecast/v2/stream", "destination": "/api/forecast?stream=1" },
-    { "source": "/api/forecast/v2", "destination": "/api/forecast" }
+    {
+      "source": "/api/forecast/v2/stream",
+      "destination": "/api/forecast?stream=1"
+    },
+    {
+      "source": "/api/forecast/v2",
+      "destination": "/api/forecast"
+    }
   ]
 }

@@ -254,3 +254,20 @@ export function miniBars({ labels, values, height = 120, title = "" }) {
   g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${base}" y2="${base}" stroke="${C.axis}"/>`;
   return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img">${g}</svg>`;
 }
+
+// Power curve: chance of success (y, 0-100%) against the size of the true effect (x, evenly spaced labels).
+export function powerCurveChart({ labels, lines, marker = null, markerLabel = "", ref = 0.8, height = 230 }) {
+  const f = frame(760, height, { l: 44, r: 16, t: 14, b: 40 });
+  const n = labels.length, X = i => f.m.l + i / (n - 1) * f.iw, Y = v => f.m.t + f.ih - v * f.ih;
+  let g = yAxis(f, Y, [0, .2, .4, .6, .8, 1], v => `${Math.round(v * 100)}%`);
+  g += labels.map((l, i) => `<text x="${X(i)}" y="${f.H - 22}" text-anchor="middle">${esc(l)}</text>`).join("");
+  if (ref !== null) g += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="${C.faint}" stroke-dasharray="4 4"/>` +
+    `<text x="${f.m.l + 4}" y="${Y(ref) - 5}" fill="${C.muted}">${Math.round(ref * 100)}% power</text>`;
+  if (marker !== null) g += `<line x1="${X(marker)}" x2="${X(marker)}" y1="${f.m.t}" y2="${f.m.t + f.ih}" stroke="${C.ink}" stroke-dasharray="3 3" opacity="0.6"/>` +
+    `<text x="${X(marker) + 5}" y="${f.m.t + f.ih - 8}" fill="${C.ink}">${esc(markerLabel)}</text>`;
+  for (const s of lines) {
+    g += `<path d="${path(s.values.map((v, i) => [X(i), isNum(v) ? Y(v) : null]))}" fill="none" stroke="${s.color}" stroke-width="2.2"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`;
+    g += s.values.map((v, i) => isNum(v) ? `<circle cx="${X(i)}" cy="${Y(v)}" r="3" fill="${s.color}"/>` : "").join("");
+  }
+  return `<svg class="chart" viewBox="0 0 ${f.W} ${f.H}" role="img" aria-label="Power curve">${g}</svg>`;
+}

@@ -1,6 +1,6 @@
 import { D, at } from "../data.js";
 import { state } from "../state.js";
-import { int, pct, monthYear } from "../fmt.js";
+import { int, pct, monthYear, isNum } from "../fmt.js";
 import { lineChart, meanChart, bars, miniBars, C } from "../charts.js";
 import { kpi, panel, legendItem, hoverKpi } from "./ui.js";
 
@@ -43,7 +43,7 @@ function operations(weeks, i) {
       refs: [{ y: target, label: `Target ${target}` }], aria: "Cumulative enrollment",
     }) + `<div class="legend">${legendItem("Enrolled", { color: C.accent })}${legendItem("Screened", { color: C.accentSoft })}</div>`)}
     ${panel("Data received", `<div class="stat-row"><div><b>${int(w.visits_received_rows)}</b><span>visit records</span></div><div><b>${int((w.adas_totals_by_visit || []).reduce((s, r) => s + r.n, 0))}</b><span>ADAS-Cog scores</span></div><div><b>${int(w.ae_observed_rows)}</b><span>AE records</span></div></div>
-      <p class="note">A record counts once it is assumed available: 7 days after a visit, 3 days after an AE.</p>`)}
+      <p class="note">A record counts once it is assumed available: 7 days after its visit. AEs were collected at visits, so an AE counts from the next visit after it started, plus 7 days.</p>`)}
   </section>`;
 }
 
@@ -78,7 +78,26 @@ function patients(weeks, i) {
       ${panel("Baseline profile", b.n ? `<h4 class="mini">Sex</h4>${bars([{ label: "Female", value: female }, { label: "Male", value: 1 - female }], { fmt: share })}<h4 class="mini">Race</h4>${bars(race, { fmt: share })}` : `<p class="empty">No patients enrolled yet</p>`, { aside: b.n ? `${int(b.n)} patients` : "" })}
     </div>
     ${panel("Early discontinuations", bars(exits), { tip: "Disposition events by reason. A patient can have more than one event." })}
+    ${retrievedPanel()}
   </section>`;
+}
+
+// Patients who discontinued but came back for a Week 24-time assessment, versus what missing at random predicts.
+function retrievedPanel() {
+  const row = at("retrieved", D.weekly.weeks[state.idx].cutoff_date);
+  if (!row) return "";
+  const names = { adas_cog_11: ["ADAS-Cog", "change, points", 1], cibic_plus: ["CIBIC+", "rating 1–7", 2], npi_x_9: ["NPI-X", "change in log(1 + score)", 2] };
+  const f = (v, k) => isNum(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(k) : "—";
+  const rows = Object.entries(names).map(([id, [name, unit, k]]) => {
+    const r = row.endpoints[id];
+    if (!r || !isNum(r.difference_mean)) return `<tr><td>${name}</td><td>${int(r ? r.n_retrieved : 0)}</td><td colspan="3" class="muted">Not enough data yet</td></tr>`;
+    const lo = r.difference_mean - 1.96 * (r.difference_se || 0), hi = r.difference_mean + 1.96 * (r.difference_se || 0);
+    const verdict = lo > 0 ? "worse than predicted" : hi < 0 ? "better than predicted" : "consistent with prediction";
+    return `<tr><td>${name} <span class="muted">${unit}</span></td><td>${int(r.n_retrieved)}</td><td>${id === "cibic_plus" ? r.observed_mean.toFixed(k) : f(r.observed_mean, k)}</td><td>${id === "cibic_plus" ? r.predicted_mean.toFixed(k) : f(r.predicted_mean, k)}</td><td><b>${f(r.difference_mean, k)}</b> <span class="muted">(${f(lo, k)} to ${f(hi, k)}) · ${verdict}</span></td></tr>`;
+  }).join("");
+  return panel("Dropouts who came back for a final assessment", `<table class="cmp"><thead><tr><th>Endpoint</th><th>Patients</th><th>Actual</th><th>Predicted if missing at random</th><th>Difference (95% CI)</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note">Patients who stopped early were asked back for a "retrieval" visit around Week 24. Their real scores test the key missing-data assumption: the prediction uses completers with the same baseline and earlier visits, pooled across arms. Higher is worse on all three scales. The forecasts still treat these patients as missing.</p>`,
+    { tip: "Prediction: regression on completers of the change from baseline, using baseline and recorded Week 8/16 changes (CIBIC+: completer mean by latest interim rating group). Pooled; no treatment labels are used." });
 }
 
 export function renderStatus() {

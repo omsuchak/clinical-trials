@@ -3,6 +3,8 @@
 !README.md
 *.tex
 *.pdf
+!18_mathematical_methods.tex
+!18_mathematical_methods.pdf
 *.aux
 *.log
 *.out

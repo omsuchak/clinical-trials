@@ -1,9 +1,9 @@
-import { D, staticResult, staticLoading, isRunning, runKey, traces, isStatic, STATIC_NOTE } from "../data.js";
+import { D, at, staticResult, staticLoading, isRunning, runKey, traces, isStatic, STATIC_NOTE } from "../data.js";
 import { state, cutoff, currentEndpoint, currentResult } from "../state.js";
 import { OP_PRIORS, opKeysFor, toEngine, effectPresetOf } from "../scenario.js";
 import { DIST } from "../stats.js";
 import { esc, int, dec, pct, range, isNum, longDate, monthYear } from "../fmt.js";
-import { lineChart, histogram, bandChart, convergenceChart, splitHistogram, C } from "../charts.js";
+import { lineChart, histogram, bandChart, convergenceChart, splitHistogram, powerCurveChart, C } from "../charts.js";
 import { kpi, panel, info, legendItem } from "./ui.js";
 import { scenarioBar, SHORT } from "./scenariobar.js";
 
@@ -59,9 +59,59 @@ function ranWith(res) {
     <tr><td>Design</td><td class="mono">target ${design.target}, ${design.calendar_horizon_weeks}-week limit</td></tr></table>`;
 }
 
+// x-axis labels for the power curve, in units a reader can interpret.
+const EFFECT_LABEL = {
+  adas_cog_11: e => `${dec(-e, 0)} pt${e === -1 ? "" : "s"}`,
+  cibic_plus: e => dec(-e, 2),
+  npi_x_9: e => `${Math.round((1 - Math.exp(e)) * 100)}%`,
+};
+const EFFECT_AXIS = {
+  adas_cog_11: "True benefit of high dose over placebo (ADAS-Cog points, Week 24)",
+  cibic_plus: "True benefit of high dose (shift on the CIBIC+ latent scale)",
+  npi_x_9: "True benefit of high dose (% lower 1 + NPI-X score)",
+};
+
+// What the trial can detect: power across fixed true effects, with and without dropout. Prior-free.
+function powerPanel(ep, s) {
+  const row = at("powerCurves", cutoff());
+  const c = row && row.endpoints ? row.endpoints[ep.id] : null;
+  if (!c) return panel("What this trial can detect", `<p class="empty">${D.ready.powerCurves ? "Not available for this week" : "Loading…"}</p>`);
+  const labels = c.effects.map(EFFECT_LABEL[ep.id]);
+  const mi = c.mcid !== null ? c.effects.indexOf(c.mcid) : -1;
+  const DETECT = { adas_cog_11: v => `${dec(-v, 1)} points`, cibic_plus: v => dec(-v, 2), npi_x_9: v => `${Math.round((1 - Math.exp(v)) * 100)}% lower`};
+  const d = c.detectable_80, fmt = v => isNum(v) ? DETECT[ep.id](v) : "not reached";
+  const lost = mi >= 0 ? Math.round(c.at_mcid.complete * 100) - Math.round(c.at_mcid.projected * 100) : null;
+  const line = mi >= 0
+    ? `If the drug truly improves ADAS-Cog by <b>3 points</b> (a clinically meaningful change), this trial would show it <b>${pct(c.at_mcid.projected)}</b> of the time with the dropout we now expect, versus <b>${pct(c.at_mcid.complete)}</b> if nobody dropped out. Dropout costs about <b>${lost} points</b> of power there.`
+    : `The trial reaches 80% power at a benefit of <b>${fmt(d.projected)}</b> with the dropout we now expect, versus <b>${fmt(d.complete)}</b> with no dropout.`;
+  const body = powerCurveChart({ labels, lines: [{ values: c.complete, color: C.accentSoft, dash: "5 4" }, { values: c.projected, color: C.accent }],
+      marker: mi >= 0 ? mi : null, markerLabel: "clinically meaningful (3 pts)" }) +
+    `<div class="legend">${legendItem(`With expected dropout (${pct(c.completion)} complete Week 24)`, { color: C.accent })}
+      ${legendItem("No dropout", { color: C.accentSoft, kind: "dashed" })}<span class="muted">${esc(EFFECT_AXIS[ep.id])}</span></div>
+    <p class="note">${line} 80% power is reached at ${fmt(d.projected)} (${fmt(d.complete)} without dropout).</p>
+    <p class="note muted">A fresh ${int(D.powerCurves.metadata.target)}-patient trial simulated ${int(D.powerCurves.metadata.draws_per_point)} times at each fixed true effect, using the dropout and noise learned by ${row.computed_at && row.computed_at !== row.cutoff_date ? longDate(row.computed_at) + " (curves are refreshed every four weeks)" : "this week"}. It does not use the effect prior: the success probability above is this curve averaged over the prior.${s.target !== D.powerCurves.metadata.target ? ` Your scenario uses ${int(s.target)} patients; the curve is for the default design.` : ""}</p>`;
+  return panel("What this trial can detect", body, { tip: "Power: the chance the final analysis succeeds if the true effect were exactly this size. Unlike the success probability, it does not depend on what you believe about the drug." });
+}
+
+// Missing-data tipping grid (ADAS-Cog): success when imputed outcomes are made worse, by arm.
+function tippingTable(g, retrieved) {
+  const shade = p => `background: rgba(37, 99, 235, ${(0.08 + 0.6 * p).toFixed(2)}); color: ${p > 0.55 ? "#fff" : "inherit"}`;
+  return `<table class="cmp tipping"><thead><tr><th>Placebo dropouts worse by ↓ · high-dose dropouts worse by →</th>${g.delta_high.map(d => `<th>+${d}</th>`).join("")}</tr></thead><tbody>
+    ${g.delta_placebo.map((dp, i) => `<tr><td>+${dp} point${dp === 1 ? "" : "s"}${dp === 0 ? ' <span class="muted">(as assumed)</span>' : ""}</td>${g.success[i].map((p, j) => `<td class="cell${i === 0 && j === 0 ? " main" : ""}" style="${shade(p)}">${pct(p)}</td>`).join("")}</tr>`).join("")}
+  </tbody></table>
+  <p class="note">Each cell is the success probability when imputed (never observed) Week 24 scores are made this many ADAS-Cog points worse, by arm. The top-left cell is the main analysis (missing at random). What matters is the <i>difference</i> between arms: moving right hurts, moving down helps, and equal shifts roughly cancel.${retrieved ? ` Dropouts who came back for a final assessment scored about <b>${dec(retrieved.difference_mean, 1)} points worse</b> than missing at random predicts, pooled across arms${retrieved.difference_mean - 1.96 * (retrieved.difference_se || 0) > 0 ? "" : " (not yet distinguishable from zero at this week)"} (Status tab). Blinded data can't show which arm that came from. Most of them left because of adverse events, which points toward the right of the grid.` : ""}</p>`;
+}
+
 // How missing Week 24 scores are filled in, as two short equations with the interim path used this week.
 function imputationMath(ep, r) {
-  if (ep.id === "cibic_plus") return "";
+  if (ep.id === "cibic_plus") return `<details class="eq-details"><summary>How missing ratings are filled in</summary>
+    <p>Use the latest available Week 16 rating, or Week 8 if Week 16 is missing: improved (1–3), unchanged (4), worsened (5–7), or unavailable. Within each simulated arm and history group, draw seven category probabilities from Dirichlet(observed counts + 0.5), then draw missing ratings from those probabilities. Repeat 100 times.</p>
+    <p>A history group with fewer than three observed final ratings falls back to the pooled simulated arm. No baseline CIBIC+ score is invented. The test pools P(high-dose rating &gt; placebo rating) + ½P(tie), with null 0.5, using Rubin's rules. Lower is favorable. The chart still reports the mean rating difference, a separate descriptive quantity.</p>
+    <p class="note">Missing ratings must resemble observed ratings conditional on these groups. Sparse groups rely more on the prior or fallback. Imputation does not restore observed information.</p></details>`;
+  if (ep.id === "npi_x_9") return `<details class="eq-details"><summary>How zero and positive scores are imputed</summary>
+    <p>Fit log(1 + Week 24 score) using simulated arm, baseline and available Week 8/16 history. Draw regression parameters, find the five nearest observed predictions within the same simulated arm, and copy a randomly selected donor's actual score. Repeat 100 times.</p>
+    <p>This preserves exact zeros and valid score values. The final test is baseline-adjusted ANCOVA on log(1 + score), combined with Rubin's rules: T = Ū + (1 + 1/100)B.</p>
+    <p class="note">The log transform helps matching; it does not make the zero-heavy distribution normal. Donor matching cannot extrapolate beyond observed donors. Model choices were developed retrospectively; the weekly input filter still excludes future records.</p></details>`;
   const term = (math, label, tip = "") => `<span class="eq-term"><span class="eq-math">${math}</span><span class="eq-label">${label}${tip ? info(tip) : ""}</span></span>`;
   const log = ep.id === "npi_x_9";
   const Y = log ? "log(1+Y<sub>24</sub>)" : "Y<sub>24</sub>";
@@ -88,20 +138,26 @@ function missingPanel(ep, r, st) {
   const parts = [`<div class="stat-row">
       <div><b>${pct(r.completion_posterior_mean)}</b><span>Week 24 completion, updated</span></div>
       <div><b>${st.dropout ? int(st.dropout.mean) : "—"}</b><span>missing Week 24 scores at the end</span></div>
-    </div>`, ep.id === "cibic_plus" ? "" : `<p class="note">About half of patients will have no Week 24 score. The analysis fills each one in from similar patients who stayed: same group, same starting score, similar earlier visits. It does this 100 times and combines the results.</p>`, imputationMath(ep, r)];
+    </div>`, `<p class="note">Missing final outcomes are completed 100 plausible ways. ${ep.id === "cibic_plus" ? "CIBIC+ uses seven valid rating categories and recorded earlier ratings." : ep.id === "npi_x_9" ? "NPI-X borrows observed scores from comparable donors, preserving zeros." : "ADAS-Cog uses regression predictions from baseline and earlier visits."} Rubin's rules carry missing-data uncertainty into the final comparison.</p>`, imputationMath(ep, r)];
+  const diag = st.imputation_diagnostics;
+  if (diag) parts.push(`<p class="note">High dose and placebo: about <b>${int(diag.observed_comparison_patients.mean)}</b> observed final scores and <b>${int(diag.completed_comparison_rows.mean)}</b> rows after imputation. These are not equivalent amounts of observed information. Average fraction of missing information: <b>${pct(diag.fraction_missing_information.mean)}</b>.
+    ${ep.id === "cibic_plus" ? `About ${int(diag.history_fallback_patients.mean)} missing ratings per trial use the arm fallback because their history group is sparse.` : ""}</p>`);
+  if (st.invalid_trials) parts.push(`<p class="note">${int(st.invalid_trials)} simulated final analyses were invalid. Success is calculated among ${int(st.valid_trials)} valid analyses.</p>`);
   const sens = st.missing_data_sensitivity, oc = st.observed_case_diagnostic;
-  if (sens) {
+  const rv = (at("retrieved", cutoff()) || { endpoints: {} }).endpoints[ep.id];
+  if (st.tipping_grid) {
+    parts.push(tippingTable(st.tipping_grid, rv && isNum(rv.difference_mean) ? rv : null));
+    if (oc) parts.push(`<p class="note muted">Check: ignoring dropouts and analysing only patients with a score gives ${pct(oc.success_probability.p, 1)}.</p>`);
+  } else if (sens) {
     parts.push(`<table class="cmp"><thead><tr><th>What if high-dose dropouts actually did…</th><th>Success</th></tr></thead><tbody>
       <tr class="on"><td>The same as similar patients who stayed <span class="muted">(main analysis)</span></td><td>${pct(st.success_probability.p, 1)}</td></tr>
-      <tr><td>2 points worse than that</td><td>${pct(sens.delta_2.p, 1)}</td></tr>
-      <tr><td>4 points worse than that</td><td>${pct(sens.delta_4.p, 1)}</td></tr>
+      ${Object.entries(sens).map(([key, value]) => `<tr><td>${esc(st.sensitivity_labels?.[key] || `${key.split("_")[1]} points worse than that`)}</td><td>${pct(value.p, 1)}</td></tr>`).join("")}
       ${oc ? `<tr><td class="muted">Check: ignore dropouts, use only patients with a score</td><td class="muted">${pct(oc.success_probability.p, 1)}</td></tr>` : ""}
     </tbody></table>
-    <p class="note">Patients who leave a drug arm often leave because they are doing badly. If they did even 2 points worse than the fill-in assumes, success drops from ${pct(st.success_probability.p, 0)} to ${pct(sens.delta_2.p, 0)}.</p>`);
+    <p class="note">These scenarios worsen only imputed high-dose outcomes, capped at the endpoint maximum. They explore unrecorded deterioration; the shifts are illustrative, not established clinical thresholds or recovered facts.</p>`);
   } else if (ep.id === "adas_cog_11" && state.stop === "calendar") {
     parts.push(`<p class="note">Sensitivity to missing data is reported under the enrollment-target rule.</p>`);
   }
-  if (ep.id === "cibic_plus") parts.push(`<p class="note">CIBIC+ success uses observed Week 24 ratings only, assuming missing ratings would not change the comparison.</p>`);
   return parts.join("");
 }
 
@@ -169,6 +225,7 @@ export function renderForecast() {
       ${kpi("Patients with an AE by the end", ae ? int(ae.mean) : "—", ae ? `95% range ${range(ae.ci95[0], ae.ci95[1], int)}` : "", "", "Simulated")}
     </div>
     <p class="note">Each endpoint has its own analysis and success rule. These results describe ${esc(ep.name)} only and are not an overall trial success probability. How the effect prior is updated is shown on <button class="link" data-act="goto" data-id="assumptions">Priors vs. data</button>.</p>
+    ${powerPanel(ep, s)}
     ${panel(`${SHORT[ep.id]} success probability over time`, successHistory(ep), { tip: "Share of simulated completed trials in which this endpoint's final analysis favors high dose over placebo with two-sided p < 0.05, using data available by each week." })}
     ${trace ? simulationPanels(trace, ct, false) : ""}
     <div class="grid-2">

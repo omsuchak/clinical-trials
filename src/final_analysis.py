@@ -47,26 +47,23 @@ def _imputation_design(baseline, arm, week8, week16):
     return x, b
 
 
-def fit_mi(y, baseline, arm, rng, week8=None, week16=None, m=100,
-           delta_high=0, bounds=None):
-    """Normal regression MI with Rubin pooling and baseline-adjusted final ANCOVA.
+def _invalid(observed, missing):
+    return {"difference": np.nan, "variance": np.nan, "success": False,
+            "valid": False, "observed": int(observed.sum()), "missing": int(missing.sum())}
 
-    Interim assessments are predictors only when observed. The design includes
-    their availability indicators. Imputation is conditional on randomized arm.
-    Bounds are enforced by rejection sampling, with clipping as a rare fallback.
+
+def _mi_complete(y, baseline, arm, rng, week8, week16, m, bounds):
+    """Draw m completed outcome vectors (before any delta shift); None if not estimable.
+
+    The random draws happen in the same order as the original single-function
+    implementation, so results are unchanged by this split.
     """
-    y = np.asarray(y, float)
-    baseline = np.asarray(baseline, float)
-    arm = np.asarray(arm, int)
-    week8 = np.full(len(y), np.nan) if week8 is None else np.asarray(week8, float)
-    week16 = np.full(len(y), np.nan) if week16 is None else np.asarray(week16, float)
     observed = np.isfinite(y)
     missing = ~observed
     if m < 2:
         raise ValueError("at least two imputations are required")
     if observed.sum() < 6 or not np.isfinite(baseline).any():
-        return {"difference": np.nan, "variance": np.nan, "success": False,
-                "valid": False, "observed": int(observed.sum()), "missing": int(missing.sum())}
+        return None
     x, b = _imputation_design(baseline, arm, week8, week16)
     active = [0]
     for j in range(1, x.shape[1]):
@@ -75,8 +72,7 @@ def fit_mi(y, baseline, arm, rng, week8=None, week16=None, m=100,
     x = x[:, active]
     xo = x[observed]
     if len(xo) <= len(active) + 3 or not np.any(arm == 0) or not np.any(arm == 2):
-        return {"difference": np.nan, "variance": np.nan, "success": False,
-                "valid": False, "observed": int(observed.sum()), "missing": int(missing.sum())}
+        return None
     gram = xo.T @ xo
     inv = np.linalg.pinv(gram)
     beta = inv @ xo.T @ y[observed]
@@ -100,18 +96,29 @@ def fit_mi(y, baseline, arm, rng, week8=None, week16=None, m=100,
                 replacement = mu + rng.normal(size=mu.shape) * np.sqrt(sigma2)[:, None]
                 fill = np.where(bad, replacement, fill)
             fill = np.clip(fill, lo, hi)
-        fill[:, arm[missing] == 2] += delta_high
-        if bounds is not None:
-            fill = np.clip(fill, *bounds)
         completed[:, missing] = fill
+    return completed, b
+
+
+def _shift(completed, arm, missing, bounds, delta_high=0, delta_placebo=0):
+    """Add deltas to imputed (not observed) high-dose and placebo outcomes."""
+    out = completed.copy()
+    for a, delta in ((2, delta_high), (0, delta_placebo)):
+        cols = missing & (arm == a)
+        if delta and cols.any():
+            out[:, cols] += delta
+            if bounds is not None:
+                out[:, cols] = np.clip(out[:, cols], *bounds)
+    return out
+
+
+def _pool(completed, b, arm, observed, missing, m, delta_high=0):
     use = np.isin(arm, [0, 2])
     if use.sum() < 6:
-        return {"difference": np.nan, "variance": np.nan, "success": False,
-                "valid": False, "observed": int(observed.sum()), "missing": int(missing.sum())}
+        return _invalid(observed, missing)
     final_x = np.column_stack([np.ones(use.sum()), (arm[use] == 2).astype(float), b[use]-b[use].mean()])
     if np.linalg.matrix_rank(final_x) < 3:
-        return {"difference": np.nan, "variance": np.nan, "success": False,
-                "valid": False, "observed": int(observed.sum()), "missing": int(missing.sum())}
+        return _invalid(observed, missing)
     final_inv = np.linalg.inv(final_x.T @ final_x)
     final_beta = (final_inv @ final_x.T @ completed[:, use].T).T
     final_resid = completed[:, use] - final_beta @ final_x.T
@@ -137,6 +144,57 @@ def fit_mi(y, baseline, arm, rng, week8=None, week16=None, m=100,
             "valid": True, "observed": int(observed.sum()), "missing": int(missing.sum()),
             "imputations": m, "delta_high": delta_high,
             "degrees_of_freedom": float(degrees), "fraction_missing_information": float(fraction)}
+
+
+def _inputs(y, baseline, arm, week8, week16):
+    y = np.asarray(y, float)
+    baseline = np.asarray(baseline, float)
+    arm = np.asarray(arm, int)
+    week8 = np.full(len(y), np.nan) if week8 is None else np.asarray(week8, float)
+    week16 = np.full(len(y), np.nan) if week16 is None else np.asarray(week16, float)
+    return y, baseline, arm, week8, week16
+
+
+def fit_mi(y, baseline, arm, rng, week8=None, week16=None, m=100,
+           delta_high=0, bounds=None):
+    """Normal regression MI with Rubin pooling and baseline-adjusted final ANCOVA.
+
+    Interim assessments are predictors only when observed. The design includes
+    their availability indicators. Imputation is conditional on randomized arm.
+    Bounds are enforced by rejection sampling, with clipping as a rare fallback.
+    """
+    y, baseline, arm, week8, week16 = _inputs(y, baseline, arm, week8, week16)
+    observed, missing = np.isfinite(y), ~np.isfinite(y)
+    drawn = _mi_complete(y, baseline, arm, rng, week8, week16, m, bounds)
+    if drawn is None:
+        return _invalid(observed, missing)
+    completed, b = drawn
+    completed = _shift(completed, arm, missing, bounds, delta_high=delta_high)
+    return _pool(completed, b, arm, observed, missing, m, delta_high)
+
+
+def tipping_grid(y, baseline, arm, rng, week8=None, week16=None, m=100, bounds=None,
+                 deltas_high=(0, 1, 2, 3, 4, 5, 6), deltas_placebo=(0, 2, 4)):
+    """Success of the final analysis when imputed outcomes are shifted by arm.
+
+    One set of m imputations is shifted by delta_high (imputed high-dose outcomes)
+    and delta_placebo (imputed placebo outcomes), worse being larger. Returns
+    success[i][j] for deltas_placebo[i], deltas_high[j], or None if not estimable.
+    """
+    y, baseline, arm, week8, week16 = _inputs(y, baseline, arm, week8, week16)
+    observed, missing = np.isfinite(y), ~np.isfinite(y)
+    drawn = _mi_complete(y, baseline, arm, rng, week8, week16, m, bounds)
+    if drawn is None:
+        return None
+    completed, b = drawn
+    grid = []
+    for dp in deltas_placebo:
+        row = []
+        for dh in deltas_high:
+            res = _pool(_shift(completed, arm, missing, bounds, dh, dp), b, arm, observed, missing, m, dh)
+            row.append(bool(res["success"]) if res["valid"] else None)
+        grid.append(row)
+    return grid
 
 
 def mann_whitney(y, arm):

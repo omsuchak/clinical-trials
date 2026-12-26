@@ -1,0 +1,698 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,tabularx,array,longtable}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\Pois}{\operatorname{Poisson}}
+\newcommand{\GammaD}{\operatorname{Gamma}}
+\newcommand{\BetaD}{\operatorname{Beta}}
+\newcommand{\Bern}{\operatorname{Bernoulli}}
+\newcommand{\Bin}{\operatorname{Binomial}}
+\newcommand{\Cat}{\operatorname{Categorical}}
+\newcommand{\Logis}{\operatorname{Logistic}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\newenvironment{plain}{\begin{quote}\small\color{black!75}\textbf{In plain terms.}~}{\end{quote}}
+
+\title{A Blinded, Week-by-Week Clinical Trial Simulator\\[4pt]
+\large Mathematical description of what was built for the CDISC pilot (xanomeline) replay}
+\author{Project documentation}
+\date{26 December 2026 \quad (model \texttt{exploratory-mi-v6})}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We replay the completed CDISCPILOT01 Phase~2 trial of xanomeline in mild to moderate Alzheimer's disease one calendar week at a time. At each of 141 weekly cutoffs we (i)~build tables containing only the records that would have been available by that date, (ii)~summarise operational and patient data, (iii)~update prior distributions for recruitment, retention, interim score availability and adverse events using conjugate Bayesian models, (iv)~update a prior for the treatment effect using a \emph{blinded} three-arm mixture likelihood, and (v)~run a Monte Carlo simulation of the remainder of the trial, including latent treatment assignment, future patients, missing data and a pre-specified benchmark final analysis with multiple imputation. The outputs are the predictive probability of success, power curves across fixed true effects with and without dropout, a missing-data tipping-point grid, the distribution of the estimated treatment effect, AE forecasts and readout timing. A diagnostic compares patients who discontinued but were assessed near Week~24 with the missing-at-random prediction. This document gives the exact mathematics as implemented in the code, notes every assumption, records the data-handling corrections made after two audits, and points out where judgment calls were made.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{The problem and the overall design}
+
+\begin{plain}
+A real trial team cannot see which patients received the drug while the trial is running. They only see pooled data: how many patients have enrolled, how many dropped out, the average score of everyone combined. The question is: given only that pooled information up to a certain week, what is the chance the trial will succeed, and how sure can we be? We answer it by simulating thousands of possible futures for the trial and counting how many of them end in success.
+\end{plain}
+
+\subsection{Data}
+The source is the CDISC pilot SDTM package (31 XPT files) for a 24-week, double-blind trial of the xanomeline transdermal patch (54 and 81~mg) vs.\ placebo. The study screened 306 people: 52 failed screening and 254 entered treatment at 17 sites, randomised to placebo, low or high dose (86, 84, 84). Twelve patients randomised to high dose received low dose (ACTARM). The planned enrollment in the trial summary is 300. No statistical analysis plan is included in the public data, so the final analyses below are benchmarks, not a reproduction of the original plan.
+
+\subsection{Three endpoints}
+All three are measured at Week~24 (visit 12). Lower values are better on all three.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}llXXX@{}}
+\toprule
+Endpoint & Source & Range & Working model & Final test \\
+\midrule
+ADAS-Cog (11) & QSCO ACTOT & 0--70 & Gaussian change, 3-arm mixture & MI + ANCOVA \\
+CIBIC+ & QSGI CIBIC & 1--7 (ordinal) & Ordered logistic, 3-arm mixture & Categorical MI + probabilistic index \\
+NPI-X (9) & QSNI NPTOT & 0--108 & Censored logistic on $\log(1+y)$ & PMM imputation + ANCOVA on $\log(1+y)$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Each endpoint gets its \emph{own} success probability. They are never combined into an overall trial success probability. Combining them would require a declared joint rule (e.g.\ co-primary endpoints) and a model of the correlation between endpoints, and neither has been specified.
+
+\subsection{Pipeline at a single cutoff}
+\begin{enumerate}
+\item \textbf{As-of data} (Section~\ref{sec:asof}). Keep only records whose assumed availability date is on or before the cutoff.
+\item \textbf{Descriptive statistics} (Section~\ref{sec:descriptive}). Pooled operational and patient summaries.
+\item \textbf{Operational priors} (Section~\ref{sec:conjugate}). Conjugate updates for recruitment rate, Week~24 completion, interim availability and first-AE hazard.
+\item \textbf{Treatment-effect prior} (Section~\ref{sec:effect}). Grid posterior under a blinded mixture likelihood.
+\item \textbf{Monte Carlo forecast} (Section~\ref{sec:mc}). Simulate the rest of the trial $M$ times and apply the final analysis (Section~\ref{sec:final}) to each simulated trial.
+\item \textbf{Summaries} (Section~\ref{sec:outputs}). Predictive success, power, effect distributions, AE, missing data and readout, each with Monte Carlo error.
+\end{enumerate}
+
+\subsection{Notation}
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+$t$ & weekly cutoff (a Sunday, inclusive), $t=1,\dots,141$ (8 July 2012 -- 15 March 2015) \\
+$i$ & patient index; $n_t$ patients have entered treatment by cutoff $t$ \\
+$a_i\in\{0,1,2\}$ & treatment arm: placebo, low dose, high dose. \textbf{Never observed} in weekly inference; simulated only \\
+$\pi_a=1/3$ & planned allocation probability for each arm \\
+$\theta$ & treatment effect: high dose minus placebo, in endpoint units (negative favours high dose) \\
+$\phi=2/3$ & assumed fraction of the high-dose effect achieved by the low dose \\
+$\delta_a$ & arm offset: $\delta_0=0,\ \delta_1=\phi\theta,\ \delta_2=\theta$ \\
+$B_i, Y_i$ & baseline and Week~24 score \\
+$W_{8,i}, W_{16,i}$ & Week 8 and Week 16 scores (interim assessments) \\
+$M$ & number of Monte Carlo draws (simulated trials) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%=====================================================================
+\section{As-of data: the incremental tables}\label{sec:asof}
+
+\begin{plain}
+For any chosen week, we rebuild the trial's data exactly as it would have looked on that day, so that nothing from the future leaks into the analysis.
+\end{plain}
+
+Each source record $r$ has a clinical event date $d_r$. Because the public data contain no data-entry timestamps, we \emph{assume} a reporting lag $\ell$ and define its availability date
+\[
+\operatorname{avail}(r) = d_r + \ell_r,\qquad
+\ell_r = \begin{cases} 0 \text{ days} & \text{screening and treatment entry}\\ 7 \text{ days} & \text{visits, questionnaire scores, disposition.}\end{cases}
+\]
+Adverse events were collected at visits (data guide, SDRG \S2.2), so an AE with onset $d$ becomes available at $\min\{\text{visit date}\ge d\}+7$ days. The first version assumed 3 days after onset.
+The as-of dataset at cutoff $c_t$ is $\mathcal{D}_t = \{ r : \operatorname{avail}(r)\le c_t \}$. Screening uses DM.DMDTC and treatment entry uses DM.RFSTDTC. A patient's status at $t$ is one of \emph{screening pending}, \emph{screen failure known} or \emph{entered treatment cohort}.
+
+The tables built this way are patient snapshots, weekly enrollment counts, visits, ADAS-Cog and other questionnaire scores, disposition events and AEs. The property that matters is \textbf{monotonicity}: changing a record dated after $c_t$ cannot change $\mathcal{D}_t$, and a unit test enforces this. Treatment-arm fields (ARM, ACTARM) are never loaded by the weekly model; the code raises an error if one appears.
+
+%=====================================================================
+\section{Descriptive statistics}\label{sec:descriptive}
+
+These are pooled across arms and computed from $\mathcal{D}_t$ only.
+
+\textbf{Operations.} The dashboard shows cumulative screened, screen failures and entries; screen-failure rate (failures/screened); sites with at least one patient; patients awaiting a screening result; enrollment pace over the last 8 weeks, $(N_t - N_{t-8})/8$; and visit, score and AE record counts.
+
+\textbf{Patients.} The dashboard shows mean age, sex and race shares among entered patients; completions; early-discontinuation events by reason (events, not patients, since one patient can have several); patients with a first AE after entry; and the pooled ADAS-Cog mean at baseline and Weeks~8, 16 and 24 with a normal-approximation 95\% interval,
+\[
+\bar y_v \pm 1.96\, s_v/\sqrt{n_v}.
+\]
+Different patients contribute at each visit, so this is a cross-sectional mean, not a within-patient trajectory.
+
+%=====================================================================
+\section{Operational priors and conjugate updating}\label{sec:conjugate}
+
+\begin{plain}
+For quantities we \emph{can} observe while blinded (how fast patients arrive, how many stay to Week~24, how often AEs happen), we start with a deliberately vague guess (the prior) and update it with the data seen so far. The maths has closed-form answers because we chose matching (``conjugate'') distributions.
+\end{plain}
+
+The same update formulas are used by the live API, the weekly exports and the ``Priors vs.\ data'' view (\code{forecast\_priors.py}).
+
+\subsection{Recruitment rate: Gamma--Poisson}
+Weekly treatment entries are $E_w\mid\lambda \sim \Pois(\lambda)$, with prior $\lambda\sim\GammaD(\alpha_0,\beta_0)$ (shape--rate). Every elapsed week counts, including weeks with zero entries. After $T_t$ elapsed weeks with $N_t=\sum_w E_w$ entries,
+\[
+\lambda \mid \mathcal{D}_t \sim \GammaD(\alpha_0+N_t,\ \beta_0+T_t),\qquad \E[\lambda\mid\mathcal{D}_t]=\frac{\alpha_0+N_t}{\beta_0+T_t}.
+\]
+Default prior: $\GammaD(2,1)$, mean 2 patients/week. Unfinished screens are not modelled separately.
+
+\subsection{Week 24 completion: Beta--Binomial}
+A patient is \emph{mature} at $t$ if at least $182$ days have passed since entry (24 weeks plus a visit and reporting allowance). Among $m_t$ mature patients, $k_t$ have a Week~24 score and $m_t-k_t$ do not. With completion probability $p$ and prior $p\sim\BetaD(a_0,b_0)$,
+\[
+p\mid\mathcal{D}_t \sim \BetaD(a_0+k_t,\ b_0+m_t-k_t).
+\]
+Default prior: $\BetaD(1,1)$, i.e.\ uniform. A missing score can mean dropout, death, a missed visit or late reporting; the model does not distinguish these.
+
+\subsection{Interim availability}
+The same Beta update applies at Week $v\in\{8,16\}$. The update uses patients at least $7v+7$ days past entry, $k_{v,t}$ of whom have a Week $v$ score. Default prior $\BetaD(1,1)$. These probabilities matter because interim scores and ratings feed the imputation of missing Week~24 outcomes (Section~\ref{sec:final}). All three endpoints have Week~8 and Week~16 assessments.
+
+\subsection{First-AE hazard: Gamma--exponential with censoring}
+Each patient has a constant hazard $h$ (per patient-week) of a first recorded AE after treatment entry, followed for at most 26 weeks. For patient $i$ with entry date $e_i$, the end of the risk window is
+\[
+\tau_i = \min\bigl(e_i + 182\text{d},\ v_i(c_t),\ \text{first exit event known by } c_t\bigr),
+\]
+where $v_i(c_t)$ is the date of patient $i$'s last visit reported by $c_t$. The data guide states that AE information was collected at visits, so an AE becomes known at the first visit on or after its onset, plus the 7-day reporting lag, and follow-up for AEs is known only up to the last reported visit. (The first version assumed AEs were known 3 days after onset; an audit corrected this.) The patient contributes either an event at time $s_i\le\tau_i$ or censoring at $\tau_i$. AEs with partial (non-day-precise) dates are excluded. With $D_t$ first events and total exposure $X_t=\sum_i(\min(s_i,\tau_i)-e_i)/7$ patient-weeks, a $\GammaD(\alpha_h,\beta_h)$ prior gives
+\[
+h\mid\mathcal{D}_t \sim \GammaD(\alpha_h + D_t,\ \beta_h + X_t).
+\]
+Default prior: $\GammaD(1,10)$, mean $0.1$ per patient-week. An earlier prior $\GammaD(2,180)$ (mean $0.011$) was replaced because the data at week~91 showed about $0.17$ per patient-week, roughly 15 times higher, far outside that prior's range. The hazard pools all arms and says nothing about causality.
+
+\subsection{Guided parameterisation}
+The interface lets users specify a centre and an uncertainty. The exact conversions are:
+\[
+\text{Gamma: } \text{shape}=\Bigl(\frac{\mu}{\sigma}\Bigr)^2,\ \ \text{rate}=\frac{\mu}{\sigma^2};
+\qquad
+\text{Beta: } \alpha=\mu\kappa,\ \ \beta=(1-\mu)\kappa,
+\]
+where $\mu$ is the mean, $\sigma$ the SD and $\kappa$ the ``strength'' (prior sample size). For example, $\BetaD(1,1)$ is $\mu=0.5$, $\kappa=2$.
+
+\subsection{``In line with prior'' rule in the dashboard}
+The dashboard compares the raw observed estimate ($N_t/T_t$, $k_t/m_t$ or $D_t/X_t$) with the prior's central 90\% interval $[q_{0.05},q_{0.95}]$. It reports ``in line'' if the estimate lies inside the interval and ``outside the prior's 90\% range'' otherwise, along with the ratio of the estimate to the prior mean. This is a simple descriptive check, not a formal prior--data conflict test.
+
+%=====================================================================
+\section{The treatment effect under blinding}\label{sec:effect}
+
+\begin{plain}
+This is the subtle part. We want to learn whether the drug works, but we don't know who got it. What we see is a blend of three groups (placebo, low dose, high dose) mixed in roughly equal proportions. If the drug works, the blend is slightly spread out or shifted compared to what we'd expect from placebo alone, but that signal is very weak. So most of what we ``know'' about the effect still comes from the prior we chose. The model is honest about this: the updated distribution usually stays close to the prior.
+\end{plain}
+
+\subsection{Effect priors}
+The effect $\theta$ has a normal prior $\theta\sim\N(\mu_\theta,\sigma_\theta^2)$ in endpoint units, with three illustrative presets per endpoint plus custom values:
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Endpoint (units) & Skeptical & Neutral & Optimistic\\
+\midrule
+ADAS-Cog (score points) & $\N(0,2^2)$ & $\N(-1,3^2)$ & $\N(-3,3^2)$\\
+CIBIC+ (ordered-logistic location) & $\N(0,0.5^2)$ & $\N(-0.4,0.7^2)$ & $\N(-1,0.7^2)$\\
+NPI-X ($\log(1+y)$ location) & $\N(0,0.4^2)$ & $\N(-0.3,0.5^2)$ & $\N(-0.7,0.5^2)$\\
+\bottomrule
+\end{tabular}
+\end{center}
+These are sensitivity settings, not estimates of xanomeline's true effect. They carry no probability weights, so results under different priors should not be averaged.
+
+\subsection{General form of the blinded likelihood}
+For a patient with an observed Week~24 outcome, the arm is unknown, so the likelihood is a mixture over arms:
+\[
+L_i(\theta,\eta) = \sum_{a=0}^{2} \pi_a\, f\bigl(y_i \mid \text{arm } a;\ \theta,\eta\bigr),
+\qquad L(\theta,\eta)=\prod_{i\in\mathcal{O}_t} L_i(\theta,\eta),
+\]
+where $\eta$ are nuisance parameters (placebo level, scale) and $\mathcal{O}_t$ is the set of patients with a Week~24 score by $t$. The posterior is computed on a finite grid:
+\[
+w_g \propto p(\theta_g)\,p(\eta_g)\,L(\theta_g,\eta_g),\qquad \sum_g w_g = 1.
+\]
+The plotted ``prior'' and ``updated'' curves are the $\theta$-marginals of the prior and posterior grids.
+
+\textbf{Identification.} Two weak signals reach $\theta$. For ADAS-Cog with equal allocation:
+\begin{itemize}
+\item \emph{Pooled mean}: $\E[z]=\beta + \tfrac{1+\phi}{3}\theta = \beta + 0.56\,\theta$. This is confounded with the placebo change $\beta$, so how much it says about $\theta$ depends on the prior for $\beta$.
+\item \emph{Pooled spread}: $\Var[z]=\sigma^2 + \Var(\delta_a) = \sigma^2 + 0.173\,\theta^2$. This is confounded with the within-arm SD $\sigma$, and it carries no information about the sign of $\theta$.
+\end{itemize}
+If $\sigma$ were treated as known, the second channel would turn an assumption into apparent evidence. That is why $\sigma$ is given a prior and learned jointly (Section~\ref{sec:sigma}). With both nuisance parameters uncertain, the model learns little about the treatment effect from blinded data, and we display that limitation rather than hide it. When no Week~24 scores exist (e.g.\ week~20), $L\equiv1$ and the posterior equals the prior exactly, which a unit test checks.
+
+\subsection{ADAS-Cog: Gaussian change model}
+Let $\bar B=24$ be a reference baseline and $\kappa=-0.1$ a fixed baseline slope. The adjusted change is
+\[
+z_i = Y_i - B_i - \kappa\,(B_i-\bar B),
+\]
+and given arm $a$,
+\[
+z_i \mid a \sim \N\bigl(\beta + \delta_a,\ \sigma^2\bigr),
+\]
+where $\beta$ is the placebo mean change, with prior $\beta\sim\N(2,3^2)$, and $\sigma$ is the within-arm residual SD. The grid is $\theta\in[-18,18]$ (241 points) $\times$ $\beta\in[-12,16]$ (57 points) $\times$ 24 values of $\sigma$.
+
+\paragraph{The within-arm SD is uncertain.}\label{sec:sigma} The first prototype fixed $\sigma=6$ without a documented source. The prior is now a discretised log-normal on 24 geometrically spaced values from 3.5 to 10:
+\[
+P(\sigma=s_k) \propto \exp\Bigl\{-\tfrac12\Bigl(\tfrac{\log s_k-\log 6}{0.25}\Bigr)^2\Bigr\},
+\]
+with median 6 and a 90\% range of about 4--9. The table shows why this matters at week~91, where there are 78 pooled Week~24 scores with an observed pooled SD of 5.17:
+\begin{center}\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Treatment of $\sigma$ & Updated effect (neutral prior $\N(-1,3^2)$) & Learned $\sigma$ \\
+\midrule
+Fixed at 4.5 & $-1.74$ (SD 3.23) & -- \\
+Fixed at 6 (old model) & $-0.54$ (SD 2.00) & -- \\
+Fixed at 7 & $-0.49$ (SD 1.93) & -- \\
+\textbf{Uncertain, prior median 6 (current)} & $\mathbf{-0.92}$ \textbf{(SD 2.52)} & 5.18 \\
+Uncertain, prior median 5 & $-1.04$ (SD 2.66) & 5.07 \\
+Uncertain, prior median 7 & $-0.84$ (SD 2.43) & 5.28 \\
+Uncertain, prior twice as wide & $-1.03$ (SD 2.65) & 5.10 \\
+\bottomrule
+\end{tabular}
+\end{center}
+With $\sigma$ fixed, the update depends strongly on an arbitrary number. With $\sigma$ learned, it is stable and stays close to the prior, as it should under blinding. The low-dose fraction $\phi$ matters little: $\phi=0$ gives $-0.54$ and $\phi=1$ gives $-0.94$. The placebo-change prior mainly affects certainty: $\N(2,1^2)$ gives SD 1.71. These figures are produced by \code{src/export\_effect\_sensitivity.py}.
+
+\paragraph{What the dashboard shows.} The \emph{Priors vs.\ data} tab writes out the joint update
+\begin{align*}
+p(\theta,\beta,\sigma\mid\text{data}) \propto{}& \N(\theta;\mu_\theta,\sigma_\theta^2)\,\N(\beta;2,3^2)\,\mathrm{LogN}(\sigma;6,0.25)\\
+&\times\prod_i\bigl[\N(z_i;\beta,\sigma^2)+\N(z_i;\beta+\tfrac23\theta,\sigma^2)+\N(z_i;\beta+\theta,\sigma^2)\bigr]
+\end{align*}
+(the common factor $3^{-n}$ cancels) and plots the prior and updated marginals of all three parameters, with their means. Each marginal is the grid posterior summed over the other two parameters. The forecast draws whole $(\theta,\beta,\sigma)$ rows from the joint posterior, so combinations that fit the data together stay together.
+
+\subsection{CIBIC+: ordered logistic model}
+Ratings $Y\in\{1,\dots,7\}$ (1 = marked improvement, 4 = no change, 7 = marked worsening). With fixed cutpoints $c=(-2.5,-1.5,-0.5,0.5,1.5,2.5)$, location $\beta+\delta_a$ and scale $s$,
+\[
+P(Y\le k\mid a) = \operatorname{logit}^{-1}\!\Bigl(\frac{c_k - \beta - \delta_a}{s}\Bigr),\quad k=1,\dots,6,
+\]
+so $\theta<0$ shifts ratings towards improvement. Priors: $\beta\sim\N(0,1)$. The scale $s$ takes values $0.35$, $0.5$, $0.8$ or $1.2$ with prior weights $0.2$, $0.3$, $0.3$ and $0.2$. The grid is $\theta\in[-3,3]$ (61 points) $\times$ $\beta\in[-2.5,2.5]$ (61 points) $\times$ 4 scales. There is no baseline because CIBIC+ is itself a change rating. Week~8 and Week~16 ratings exist (186 and 146 patients over the trial). They do not enter this blinded likelihood, which uses Week~24 ratings, but they drive the imputation and the simulated trajectories.
+
+\subsection{NPI-X: censored logistic model on the log scale with structural zeros}
+Let $u_i=\log(1+Y_i)$ and $u^B_i=\log(1+B_i)$. With $\bar u^B_t$ the mean log baseline available at $t$, the latent location is
+\[
+\mu_{ia} = \beta + 0.65\,(u^B_i - \bar u^B_t) + \delta_a,
+\]
+with latent $U^*\sim\Logis(\mu_{ia}, s)$, censored below at zero and above at $\log 109$. A separate structural-zero probability $q$ accounts for visits where all nine items are zero. The likelihood contribution is
+\[
+f(u\mid a)=\begin{cases}
+q + (1-q)\,F\!\left(\frac{-\mu_{ia}}{s}\right) & u=0,\\[4pt]
+(1-q)\,\dfrac{1}{s}\,\dfrac{e^{-(u-\mu_{ia})/s}}{\bigl(1+e^{-(u-\mu_{ia})/s}\bigr)^2} & u>0,
+\end{cases}
+\qquad F(x)=\frac{1}{1+e^{-x}}.
+\]
+Priors:
+\begin{itemize}
+\item $\beta\sim\N(\bar u^B_t,1)$;
+\item $s$ takes values $0.4$, $0.6$, $0.9$ or $1.2$ with prior weights $0.2$, $0.3$, $0.3$ and $0.2$;
+\item $q\sim\BetaD(1,4)$, updated with the counts of zero and non-zero baseline scores available at~$t$. The grid posterior uses the posterior mean of $q$; the simulation draws $q$.
+\end{itemize} A structural zero means the nine recorded items sum to zero at that visit, not that the patient has no symptoms.
+
+%=====================================================================
+\section{Monte Carlo simulation of the remaining trial}\label{sec:mc}
+
+\begin{plain}
+Now we play the trial forward. In each of $M$ simulated futures we draw a plausible value for every unknown (how fast patients arrive, how big the drug effect really is, who drops out), invent the patients who haven't enrolled yet, secretly assign everyone to an arm, generate their outcomes, and then run a pre-specified benchmark analysis of the kind the trial would run at the end. The share of futures where the test succeeds is the probability of success.
+\end{plain}
+
+For each draw $m=1,\dots,M$ at cutoff $t$:
+
+\paragraph{Step 1: parameters.}
+Draw $(\theta^{(m)},\eta^{(m)})$ from the grid posterior $\{w_g\}$, where $\eta$ includes the placebo change and the within-arm SD (ADAS-Cog) or scale (CIBIC+, NPI-X). Then draw $\lambda^{(m)}$, $p^{(m)}$, $p_8^{(m)}$, $p_{16}^{(m)}$ and $h^{(m)}$ from their conjugate posteriors (Section~\ref{sec:conjugate}). For NPI-X also draw $q^{(m)}$. Drawing parameters, rather than plugging in point estimates, carries parameter uncertainty into the forecast.
+
+\paragraph{Step 2: recruitment and stopping.}
+Let $R_t=\max(0,N^\star-n_t)$ be the remaining patients needed for target $N^\star$ (default 300). Simulate weekly arrivals $A_w^{(m)}\sim\Pois(\lambda^{(m)})$ for $w=1,\dots,H$, with cumulative entries $C_w=\min\bigl(\sum_{j\le w}A_j, R_t\bigr)$. Two stopping rules are reported:
+\begin{itemize}
+\item \textbf{Enrollment target}: recruit until the target, for at most $H=104$ weeks (two years).
+\item \textbf{Calendar limit}: stop after a user-set $H$ weeks (default 26), or earlier if the target is reached.
+\end{itemize}
+The time to target is $\tau^{(m)}=\min\{w: C_w\ge R_t\}$ if reached. The number of new patients is $n^{(m)}_{\text{new}}=C_H$. The historical total of 254 is never used as a stopping rule.
+
+\paragraph{Step 3: baselines for new patients.}
+\begin{itemize}
+\item \textbf{ADAS-Cog:} a mixture of a Bayesian bootstrap of the $n_B$ observed baselines (Dirichlet(1,\dots,1) weights) and a reference distribution $\N(24,8^2)$ truncated to $[0,70]$. The reference is used with probability $w_0/(w_0+n_B)$, where $w_0=5$, so it matters only early on. A missing existing baseline is set to 24.
+\item \textbf{NPI-X:} resampled from the observed baselines; if none exist yet, from $\exp(\N(1.7,1))-1$ truncated to the scale.
+\item \textbf{CIBIC+:} not applicable.
+\end{itemize}
+
+\paragraph{Step 4: latent treatment assignment.}
+\begin{itemize}
+\item New patients: $a_i\sim\Cat(\pi_0,\pi_1,\pi_2)$, i.e.\ 1:1:1.
+\item Existing patients \emph{with} an observed Week~24 score: from the posterior given the draw's parameters,
+\[
+P(a_i=a\mid y_i,\theta^{(m)},\eta^{(m)}) = \frac{\pi_a f(y_i\mid a)}{\sum_{a'}\pi_{a'} f(y_i\mid a')}.
+\]
+\item Other existing patients: from the allocation probabilities.
+\end{itemize}
+These assignments exist only inside the simulation and are never shown or exported.
+
+\paragraph{Step 5: outcomes.}
+Week~24 outcomes are generated from the endpoint model of Section~\ref{sec:effect} using the draw's parameters. Already observed scores are kept unchanged. Interim scores for ADAS-Cog and NPI-X are generated as
+\[
+W_v = B + f_v\,(Y-B) + \varepsilon_v,\qquad \varepsilon_v\sim\N(0,s_v^2),\quad v\in\{8,16\}.
+\]
+The fraction $f_v$ and SD $s_v$ are estimated at each cutoff from patients with both scores: $f_v=\sum_i d_{v,i}d_{24,i}/\sum_i d_{24,i}^2$ (least squares through the origin on changes from baseline, $d=W-B$), and $s_v$ is the residual SD. Documented defaults ($f_8=\tfrac13$, $f_{16}=\tfrac23$, $s=3$ for ADAS-Cog and 2 for NPI-X) apply only while fewer than 10 patients have both scores. At week~91 the ADAS-Cog estimates are $f_8=0.43$, $s_8=3.5$, $f_{16}=0.50$, $s_{16}=5.1$, all from 78 patients; NPI-X gives $f_8=0.26$, $s_8=7.5$, $f_{16}=0.17$, $s_{16}=9.6$ (raw scale), so its interim scores carry little information about Week~24.
+
+CIBIC+ also has Week~8 and Week~16 ratings (186 and 146 patients over the completed trial). The first implementation omitted them; they are now used. Because ratings are categories, future interim ratings are drawn from a transition table,
+\[
+P(W_v = j \mid Y = k) = \pi_{v,kj},\qquad \pi_{v,k\cdot}\sim\operatorname{Dirichlet}\bigl(\alpha^{(0)}_{v,k\cdot}+n_{v,k\cdot}\bigr),
+\]
+where $n_{v,kj}$ counts as-of patients with Week~$v$ rating $j$ and Week~24 rating $k$. The prior $\alpha^{(0)}_{v,k\cdot}$ has total mass 2 per final category, with discretised normal weights (SD 1) centred on $4+f_v(k-4)$, where $f_8=\tfrac13$ and $f_{16}=\tfrac23$. Real interim scores and ratings are always kept as observed.
+
+\paragraph{Step 6: missingness.}
+\begin{itemize}
+\item \textbf{Mature existing patients:} keep their actual Week~24 status (scored or missing).
+\item \textbf{Known early exits} (an exit known by $c_t$, including deaths): no Week~24 score, and no interim visits due after the exit date.
+\item \textbf{Existing patients still in the study at day $d_i$:} Week~24 is observed with probability $\min\{1,\ p^{(m)}/\hat S(d_i)\}$, where $\hat S(d)$ is the share of mature patients with no exit before day $d$. Because $p$ counts all mature patients, and a patient still present at day $d$ has already survived part of the dropout risk, $P(\text{scored}\mid\text{in study at } d)=p/S(d)$.
+\item \textbf{New patients:} Week~24 is observed with probability $p^{(m)}$, and interim visits with probabilities $p_8^{(m)}$ and $p_{16}^{(m)}$.
+\item \textbf{Known interim values:} kept as observed.
+\item \textbf{Interim visits past due and not reported:} stay missing.
+\end{itemize}
+Apart from known exits and time already survived, missingness is independent of outcome and of arm within the simulation. The analysis then imputes under missing at random (Section~\ref{sec:mi}). \textbf{Limitation:} an unblinded check, never used by the model, shows Week~24 completion of 69\% on placebo but about 34\% on the two doses. The simulation's equal-by-arm dropout is therefore optimistic. Sections~\ref{sec:tipping} and~\ref{sec:retrieved} examine the consequences.
+
+Simulated ADAS-Cog scores and interim scores are bounded to the 0--70 scale.
+
+\paragraph{Step 7: adverse events.}
+Patients with a first AE already observed count as $D_t$. Each existing patient still at risk (no AE yet, no known exit) has $r_i$ weeks remaining in their 26-week window and an event probability $1-e^{-h^{(m)} r_i}$. Each new patient has event probability $1-e^{-26h^{(m)}}$. The total is
+\[
+\text{AE}^{(m)} = D_t + \sum_{i\text{ at risk}} \Bern\!\bigl(1-e^{-h^{(m)}r_i}\bigr) + \Bin\!\bigl(n^{(m)}_{\text{new}},\,1-e^{-26h^{(m)}}\bigr).
+\]
+
+\paragraph{Step 8: readout timing.}
+The readout is the last patient's Week~24 visit plus the reporting lag, $168+7=175$ days after their entry:
+\[
+\text{Readout}^{(m)} = \max\Bigl(\tfrac{(e_{\max}-c_t)+175\text{d}}{7},\ \ w^{(m)}_{\text{last}} + 25\Bigr)\ \text{weeks after } c_t,
+\]
+where $e_{\max}$ is the latest existing entry and $w^{(m)}_{\text{last}}$ the week of the last simulated entry.
+
+\paragraph{Step 9: final analysis.}
+Apply the endpoint's pre-specified final analysis (Section~\ref{sec:final}) to the simulated completed dataset. Record the estimated contrast $\hat\theta^{(m)}$ and the success indicator $S^{(m)}\in\{0,1\}$.
+
+%=====================================================================
+\section{Final analyses}\label{sec:final}
+
+\begin{plain}
+Each simulated trial ends with a pre-specified benchmark analysis. The study's own statistical analysis plan is not part of the public data, so these are reasonable standard analyses, not a reproduction of the original plan. For ADAS-Cog and NPI-X, missing Week~24 scores are first filled in many times over (multiple imputation), the comparison between high dose and placebo is run on each filled-in version, and the results are combined with Rubin's rules. CIBIC+ uses a rank test on the ratings actually observed.
+\end{plain}
+
+\subsection{ANCOVA (one complete dataset)}
+Restricted to placebo and high dose (low dose is simulated but not in the primary contrast):
+\[
+Y_i = \gamma_0 + \gamma_1\,\1\{a_i=2\} + \gamma_2\,(B_i-\bar B) + \epsilon_i,
+\]
+\[
+\hat\gamma = (X^\top X)^{-1}X^\top y,\quad \hat\sigma^2 = \frac{\lVert y-X\hat\gamma\rVert^2}{n-3},\quad \widehat{\Var}(\hat\gamma_1) = \hat\sigma^2\,[(X^\top X)^{-1}]_{22}.
+\]
+The contrast is $\hat\theta=\hat\gamma_1$, high dose minus placebo. For NPI-X, $Y$ and $B$ are replaced by $\log(1+Y)$ and $\log(1+B)$.
+
+\subsection{Multiple imputation (ADAS-Cog regression model)}\label{sec:mi}
+\textbf{Two layers, with different purposes.} The outer Monte Carlo loop generates $M$ possible completed trials. Within each trial, $m=100$ imputations represent uncertainty about final scores that are missing from that trial's observed dataset. Each imputed dataset is analysed, then Rubin's rules produce \emph{one} combined estimate and success decision for that trial. The probability of success counts these trial-level decisions. The imputations do not create additional patients or additional independent trials.
+
+Generating future interim scores in Step~5 of Section~\ref{sec:mc} is distinct from this final-analysis imputation. The interim path constructs plausible hypothetical trajectories; the imputation regression learns how to predict missing final scores from the measurements available in a completed simulated trial. The fitted interim fractions and scatter use only pairs available at the weekly cutoff, with defaults before ten pairs; their estimation uncertainty is not currently propagated. They do not directly condition every future Week~24 outcome on an existing patient's observed interim history.
+
+\begin{plain}
+Consider a hypothetical patient with scores of 24 at baseline, 25 at Week~8 and 27 at Week~16, but no Week~24 score. Plausible completed versions might fill that gap with 28, 32 or 26. These are illustrative draws, not observations. We vary both the fitted prediction equation and the patient's random deviation around it, then analyse each completed version. Known scores stay unchanged. The treatment group used here is the hypothetical assignment inside that simulated trial; actual treatment labels remain excluded from weekly inference.
+\end{plain}
+
+\textbf{Missing-at-random assumption.} Let $R_i=1$ mean the final score is observed, and let $H_i$ contain baseline, available interim measurements and their availability indicators. The working assumption is
+\[
+P(R_i=1\mid Y_i,H_i,a_i)=P(R_i=1\mid H_i,a_i).
+\]
+Thus missingness may depend on recorded history and arm, but, conditional on them, must not additionally depend on the unobserved final score. This is the analysis assumption; the forward simulation currently uses a simpler outcome-independent completion draw for future missingness.
+
+\begin{plain}
+Missingness can depend on an observed worsening Week~16 score: that measurement can help explain both the patient's departure and their likely Week~24 outcome. But if patients leave because of additional deterioration that we never measured, patients with missing scores may fare worse than completers with the same recorded history. The assumption can then fail. Rubin's rules account for uncertainty under the imputation model; they cannot correct an incorrect missingness assumption. Both the effect estimate and its uncertainty may be misleading. The $+2$/$+4$ sensitivity scenarios below explore some departures from the assumption, without establishing what the missing outcomes actually were.
+\end{plain}
+
+\textbf{Imputation model.} A normal linear regression fitted to patients with an observed $Y$:
+\[
+Y = \beta_0 + \beta_1\1\{a=1\} + \beta_2\1\{a=2\} + \beta_3(B-\bar B) + \sum_{v\in\{8,16\}}\bigl[\beta_{v}\,(W_v-B)\,O_v + \beta'_{v}\,O_v\bigr] + \epsilon,
+\]
+where $O_v=\1\{W_v\text{ observed}\}$. Including the availability indicator alongside $(W_v-B)O_v$ lets an observed interim score inform the imputation without requiring it to be present. Columns with no variation among observed cases are dropped.
+
+\textbf{Proper Bayesian draws.} With least-squares fit $\hat\beta$, residual sum of squares $\text{SSE}$, $\nu=n_{\text{obs}}-p$ and $V=(X^\top X)^{-1}$, for $j=1,\dots,m$ (default $m=100$):
+\[
+\sigma^{2(j)} = \frac{\text{SSE}}{\chi^2_{\nu}},\qquad
+\beta^{(j)} \sim \N\bigl(\hat\beta,\ \sigma^{2(j)} V\bigr),\qquad
+Y_i^{(j)} = x_i^\top\beta^{(j)} + \epsilon_i^{(j)},\ \ \epsilon_i^{(j)}\sim\N(0,\sigma^{2(j)}).
+\]
+Imputed values outside the score range are redrawn (up to six times) and then clipped. The ranges are $[0,70]$ for ADAS-Cog and $[0,\log 109]$ for NPI-X.
+
+\textbf{Sensitivity analysis (ADAS-Cog, enrollment-target rule).} After imputation, add $\Delta\in\{2,4\}$ points to every imputed high-dose value. This is a ``delta-adjusted'' missing-not-at-random scenario: patients who drop out on high dose are assumed to do worse than predicted.
+
+\textbf{Rubin's rules.} Fit the ANCOVA to each completed dataset to get $\hat\theta_j$ and $U_j=\widehat{\Var}(\hat\theta_j)$. Then
+\[
+\bar\theta = \frac1m\sum_j\hat\theta_j,\qquad \bar U=\frac1m\sum_j U_j,\qquad B_m=\frac{1}{m-1}\sum_j(\hat\theta_j-\bar\theta)^2,\qquad T = \bar U + \Bigl(1+\frac1m\Bigr)B_m.
+\]
+Here $\bar U$ is the average variance within a completed dataset, and $B_m$ measures how much the treatment estimates disagree across alternative completions. The total standard error is $\sqrt{T}$; we combine estimates and variances, rather than averaging the imputed scores and running one analysis or averaging the individual $p$-values.
+
+\begin{plain}
+Suppose 100 completed versions give an average effect of $-2$ points, average within-imputation variance $\bar U=1$ and between-imputation variance $B_m=1$ (variances in squared points). Then $T=1+1.01\times1=2.01$, and the standard error is about 1.42 points, rather than 1 if the disagreement were ignored. More imputations stabilize the calculation; they do not recover the missing measurements. As $m$ grows, the multiplier $1+1/m$ approaches 1, so the missing-data uncertainty remains.
+\end{plain}
+
+\textbf{Barnard--Rubin degrees of freedom.} With $\gamma=(1+1/m)B_m/T$ (the fraction of missing information) and complete-data degrees of freedom $\nu_{\text{com}}=n-3$,
+\[
+\nu_{\text{old}} = \frac{m-1}{\gamma^2},\qquad
+\nu_{\text{obs}} = \frac{\nu_{\text{com}}+1}{\nu_{\text{com}}+3}\,\nu_{\text{com}}(1-\gamma),\qquad
+\nu = \Bigl(\frac1{\nu_{\text{old}}}+\frac1{\nu_{\text{obs}}}\Bigr)^{-1}.
+\]
+
+\textbf{Success rule.}
+\[
+S = \1\Bigl\{\bar\theta<0 \ \text{ and } \ |\bar\theta|/\sqrt{T} > t_{0.975,\nu}\Bigr\},
+\]
+a two-sided 5\% test in the favourable direction. The critical value $t_{0.975,\nu}$ uses a Cornish--Fisher expansion around $z_{0.975}=1.96$ (exact table values for $\nu<3$).
+
+An \emph{observed-case} ANCOVA (no imputation) is also computed for ADAS-Cog as a diagnostic.
+
+\textbf{Estimand caveat.} Death and withdrawal are treated as ordinary missing outcomes under missing at random. This is an exploratory benchmark, not a treatment-policy or composite estimand.
+
+\subsection{CIBIC+: categorical imputation and the probabilistic index}
+\textbf{Imputation.} Let $h_i$ be patient $i$'s latest recorded interim rating group: improved (1--3), unchanged (4), worsened (5--7) or none. For each simulated arm $a\in\{0,2\}$ and group $h$ with at least 3 observed Week~24 ratings, imputation $j$ draws
+\[
+\mathbf p^{(j)}_{a,h}\sim\operatorname{Dirichlet}\bigl(\mathbf n_{a,h}+0.5\bigr),\qquad Y_i^{(j)}\sim\operatorname{Categorical}\bigl(\mathbf p^{(j)}_{a_i,h_i}\bigr),
+\]
+where $\mathbf n_{a,h}$ counts observed ratings in categories 1--7. Groups with fewer than 3 observed ratings use the pooled arm distribution. The $+0.5$ gives every valid category non-zero probability.
+
+\textbf{Test.} In each completed dataset, with category proportions $p_{0k}$ (placebo) and $p_{2k}$ (high dose), the probabilistic index is
+\[
+\hat\psi^{(j)} = P(Y_2>Y_0)+\tfrac12P(Y_2=Y_0) = \sum_k p_{2k}\Bigl(\sum_{l<k}p_{0l}+\tfrac12p_{0k}\Bigr),
+\]
+with null value $\tfrac12$. Lower ratings are better, so $\psi<\tfrac12$ favours high dose. Its variance uses the two-sample placement approximation. The 100 values are combined with Rubin's rules exactly as for ADAS-Cog, and $S=\1\{\bar\psi<\tfrac12 \text{ and } (\tfrac12-\bar\psi)/\sqrt T>t_{0.975,\nu}\}$. The reported contrast remains the difference in mean ratings, a descriptive quantity. Sensitivity scenarios worsen imputed high-dose ratings by 1 or 2 categories, capped at 7.
+
+\subsection{NPI-X: predictive mean matching}
+On $u=\log(1+Y)$, fit the regression of Section~\ref{sec:mi} to observed patients and draw its parameters $\beta^{(j)}$ as before. For a missing patient, compute the prediction $x_i^\top\beta^{(j)}$. Find the 5 observed patients \emph{in the same simulated arm} whose fitted predictions $x_d^\top\hat\beta$ are closest, and copy one at random: $Y_i^{(j)}=Y_d$. Copying real donors preserves exact zeros and valid scores, which normal draws on the log scale do not. The final test is the baseline-adjusted ANCOVA on $\log(1+Y)$, combined with Rubin's rules. Sensitivity scenarios add 2 or 4 raw points to imputed high-dose scores, capped at 108.
+
+Rubin's rules quantify uncertainty under the imputation model; they cannot correct a wrong missingness assumption. Section~\ref{sec:outputs} reports how each method behaves when that assumption fails.
+
+\subsection{Missing-data tipping-point grid (ADAS-Cog)}\label{sec:tipping}
+Missing at random can't be tested from the trial's own analysis data, so we ask how far it would have to fail to change the conclusion. In each simulated trial, one set of $m=100$ imputations is drawn as in Section~\ref{sec:mi}. Each imputed (never observed) Week~24 score is then shifted by arm:
+\[
+\tilde Y^{(j)}_i = Y^{(j)}_i + \Delta_H\,\1\{a_i=2\} + \Delta_P\,\1\{a_i=0\},\qquad \Delta_H\in\{0,1,\dots,6\},\ \Delta_P\in\{0,2,4\},
+\]
+clipped to $[0,70]$. Each shifted set is analysed and pooled with Rubin's rules. The grid reports the share of simulated trials that succeed for every $(\Delta_P,\Delta_H)$. Larger $\Delta$ means dropouts did worse than the imputation assumes. $\Delta_H>\Delta_P$ works against the drug, and equal shifts largely cancel in the contrast. The grid uses its own random stream, so it leaves every other output unchanged. The earlier $+2$/$+4$ high-dose shifts are its first row.
+
+\begin{plain}
+Each cell answers ``what if the patients we filled in had actually done this much worse?'', separately for high dose and placebo. The top-left cell is the main analysis. Success that survives only near the top-left corner is fragile.
+\end{plain}
+
+%=====================================================================
+\section{Outputs and their meaning}\label{sec:outputs}
+
+\begin{plain}
+The key distinction: ``probability of success'' averages over everything we are unsure about, including the size of the drug effect. ``Power'' asks a narrower question: \emph{if} the effect were exactly some value, how often would the trial succeed?
+\end{plain}
+
+\subsection{Predictive probability of success}
+Among the $M_v$ draws with a valid analysis,
+\[
+\widehat{\text{PoS}}_t = \frac{1}{M_v}\sum_{m} S^{(m)},\qquad
+\text{MCSE} = \sqrt{\frac{\widehat{\text{PoS}}_t(1-\widehat{\text{PoS}}_t)}{M_v}}.
+\]
+This estimates $P(S=1\mid\mathcal{D}_t,\ \text{prior})$: it averages over the posterior for $\theta$, the operational parameters and all future randomness. It is endpoint-specific. The Monte Carlo SE measures simulation noise only, not uncertainty about the model's assumptions.
+
+\subsection{Scenario power}
+Simulate fresh trials of size $N^\star$ with $\theta$ \emph{fixed} at the prior mean $\mu_\theta$. Nuisance parameters are fixed at plug-in values:
+\begin{itemize}
+\item ADAS-Cog: placebo change 2, within-arm SD at its posterior mean, baselines from $\N(24,8^2)$.
+\item CIBIC+ and NPI-X: the posterior-mean scale and the stated intercept.
+\item Completion and interim availability: their posterior means.
+\end{itemize}
+Each trial goes through the same final analysis:
+\[
+\widehat{\text{Power}}(\mu_\theta) = \frac{1}{M_v}\sum_m S^{(m)}_{\theta=\mu_\theta}.
+\]
+\subsection{Power curves}\label{sec:powercurve}
+For a fixed true effect $\theta$, power is the success probability of a fresh $N^\star$-patient trial (default 300):
+\[
+\widehat{\pi}(\theta) = \frac{1}{M}\sum_{m=1}^{M} S^{(m)}_{\theta},
+\]
+computed on a grid of effects (ADAS-Cog $0,-1,\dots,-6$ points; CIBIC+ $0$ to $-1.5$; NPI-X $0$ to $-1.2$ on the log scale). Nuisance quantities are this week's learned values: Week~24 completion and interim availability at their posterior means, the within-arm SD or scale at its posterior mean, and the estimated interim path. Two curves are reported:
+\begin{itemize}
+\item \textbf{projected:} with the learned completion $\bar p_t$;
+\item \textbf{complete:} with completion and interim availability set to 1.
+\end{itemize}
+Their gap at a given $\theta$ is the power lost to dropout. Common random numbers are used across $\theta$. Curves are refreshed every four weeks, with $M=1{,}000$ per point (MCSE at most 1.6 points), and intermediate weeks reuse the latest earlier curve. The ADAS-Cog curve marks $\theta=-3$, the minimal clinically relevant change.
+
+The predictive probability of success is the power curve averaged over the updated effect distribution,
+\[
+\text{PoS}_t \approx \int \pi_t(\theta)\,p(\theta\mid\mathcal{D}_t)\,d\theta ,
+\]
+which is why the two can differ widely. Power depends only on the design and the learned nuisance quantities, not on the effect prior. The ``power at the prior mean'' figure is one point of this curve, with the plug-ins listed above.
+
+\subsection{Effect distributions}
+\begin{itemize}
+\item \textbf{Prior and updated effect:} credible distributions of the true $\theta$ (Section~\ref{sec:effect}).
+\item \textbf{Final contrast distribution:} the predictive distribution of $\hat\theta^{(m)}$, what the final analysis would \emph{report}. It is wider than the updated distribution because it adds sampling noise and missing data. It is summarised by its mean, its 2.5\% and 97.5\% quantiles, and a histogram.
+\end{itemize}
+
+\subsection{Operational forecasts}
+Each is summarised by the mean, a central interval and quantiles of the per-draw values:
+\begin{itemize}
+\item probability of reaching target, $\frac1M\sum_m\1\{C^{(m)}_H\ge R_t\}$;
+\item time to target, conditional on reaching it (10th, 50th and 90th percentiles);
+\item enrollment fan: quantiles of $C^{(m)}_w$ for each future week;
+\item missing Week~24 scores at the end;
+\item patients with a first AE by the end;
+\item readout dates (10th, 50th and 90th percentiles).
+\end{itemize}
+
+\subsection{Model checks}
+\begin{itemize}
+\item \textbf{Posterior predictive check.} Replicate the pooled Week~24 summary (mean change for ADAS-Cog, mean rating for CIBIC+, mean and zero fraction for NPI-X) from posterior draws with random arms. Compare it with the observed value. Agreement supports the pooled model but says little about $\theta$. This check is in-sample, because the pooled mean and spread are what the model is fitted to, so it nearly always passes. The engine still computes it, but the dashboard no longer shows it. A planned out-of-sample check would score forecasts of Week~24 scores before they arrive.
+\item \textbf{Retrieved-dropout check of missing at random.}\label{sec:retrieved} Patients who discontinued were asked back for a RETRIEVAL visit (VISITNUM 201). These are 37 patients for ADAS-Cog, 34 for CIBIC+ and 36 for NPI-X, all without a regular Week~24 score, assessed a median of 181 days after entry; 30 of the 37 had stopped because of adverse events. At each cutoff, the pooled, blinded analogue of the imputation model is fitted to completers by least squares,
+\[
+Y_i - B_i = \gamma_0 + \gamma_1(B_i-\bar B) + \textstyle\sum_v\bigl[\gamma_v(W_{v,i}-B_i)O_{v,i} + \gamma'_vO_{v,i}\bigr] + \varepsilon_i ,
+\]
+without arm terms (CIBIC+: the completer mean rating within the latest interim group). It then predicts each retrieved patient's outcome from the history recorded before they left. The mean observed-minus-predicted difference $\bar d$, with SE $s_d/\sqrt{n}$, measures how far dropouts departed from missing at random. A positive $\bar d$ means they did worse. By the end of the trial, ADAS-Cog gives $\bar d=+2.1$ points (95\% CI $+0.2$ to $+4.0$) and CIBIC+ $+0.38$ categories ($+0.13$ to $+0.63$); NPI-X is consistent with zero. This is pooled across arms, so it cannot show \emph{which} arm's dropouts did worse. The forecasts still treat these patients as missing.
+\item \textbf{Validation of the final-analysis imputation.} On 200 synthetic 300-patient trials per scenario with no true effect, the favourable false-positive rate was near or below the nominal 2.5\% when dropout was random or depended on recorded history (CIBIC+ 1\% and 0\%; NPI-X 4\% and 2.5\%). It reached 53.5\% (CIBIC+) and 71.5\% (NPI-X) when dropout was driven by unrecorded worsening (\code{src/validate\_endpoint\_imputation.py}).
+\item \textbf{Simulation-based calibration} (ADAS-Cog grid inference). Draw a true $\theta$ from the prior, simulate pooled data, compute the posterior rank of the truth, and repeat 100 times. Ranks should be uniform. In the current run, with the effect, placebo change and within-arm SD all drawn from the prior, the central 90\% credible interval covered the truth in 87\% of trials, with a Monte Carlo SE of about 3.4 points. That is consistent with 90\% at this simulation size.
+\end{itemize}
+
+%=====================================================================
+\section{Worked example: week 91 (30 March 2014)}
+
+All numbers below come from the current exports. Static exports use 500 draws for ADAS-Cog and 250 for CIBIC+ and NPI-X, so the Monte Carlo SE is 1.5 to 3.5 points.
+
+\textbf{Conjugate updates.}
+\begin{itemize}
+\item Recruitment: 244 entries in 91 weeks, so $\lambda\sim\GammaD(246,92)$, mean $2.67$ patients/week (prior mean 2).
+\item Week~24 completion: 75 of 172 mature patients scored, so $p\sim\BetaD(76,98)$, mean $0.44$.
+\item Week~8 availability: 166 of 226, so $\BetaD(167,61)$, mean $0.73$.
+\item Week~16 availability: 110 of 196, so $\BetaD(111,87)$, mean $0.56$.
+\item First-AE hazard: 197 first AEs over 1{,}181 patient-weeks of reported follow-up, so $h\sim\GammaD(198,1191.1)$, mean $0.166$ per patient-week.
+\end{itemize}
+
+\textbf{Treatment effect (ADAS-Cog, neutral prior).} There are 78 pooled Week~24 scores. The prior $\N(-1,3^2)$ becomes an updated mean of $-0.92$ with SD $2.52$, while the within-arm SD updates from a prior mean of 6.1 to 5.2 points. The blinded data barely move the effect, as expected when arms are unknown.
+
+\textbf{Forecast (enrollment-target rule, neutral prior).}
+\begin{itemize}
+\item ADAS-Cog: predictive success $31.4\%\pm2.1$ (skeptical $16\%$, optimistic $51\%$). Tipping grid, $\Delta_P=0$: $\Delta_H=2$ gives $19\%$, $\Delta_H=3$ gives $12\%$ and $\Delta_H=4$ gives $9\%$. With $\Delta_P=2$ as well: $\Delta_H=3$ gives $24\%$.
+\item CIBIC+: predictive success $45.6\%\pm3.2$, falling to $16.8\%$ if imputed high-dose ratings are one category worse. The earlier observed-case version, without interim ratings, gave $54\%$.
+\item NPI-X: predictive success $28.4\%\pm2.9$; $7.2\%$ and $2.4\%$ with $+2$ and $+4$ raw points on imputed high-dose scores.
+\item ADAS-Cog power curve (refreshed 16 March 2014, 1{,}000 draws per point): a true 3-point benefit is detected $80\%$ of the time with the learned completion ($44\%$), and $98\%$ with no dropout. 80\% power is reached at a benefit of $3.0$ points ($2.2$ without dropout).
+\end{itemize}
+These are three different analyses on three different scales and should not be ranked against each other or combined.
+
+\textbf{A design comparison: adding patients midway (live runs, 2{,}000 draws, same seed).} Raising the ADAS-Cog target from 300 to 350 patients at week~91 raised predictive success from $31.0\%\pm1.0$ to $34.0\%\pm1.1$. Smaller runs with other seeds gave gains of 1 to 5 points, so the gain is real but modest. The cost was a median readout about four and a half months later (15 February to 28 June 2015) and an expected 318 rather than 269 patients with an AE. The power curve explains why the gain is small: the shortfall comes from losing outcomes to dropout, not from too few patients. Whether about three extra percentage points justify that delay is a design judgement the simulator informs but does not make.
+
+\textbf{Effect of the within-arm SD fix.} With the SD fixed at 6, the same week gave ADAS-Cog success of about $16\%$, and 350 patients appeared to add nothing ($19.4\%$ vs.\ $18.8\%$). Two things changed once the SD was learned. The effect is no longer pulled artificially toward zero, and the simulated trials use the data-supported SD of about 5.2 rather than 6, which makes them less noisy. The single assumption about patient-to-patient variability had roughly halved the forecast success probability.
+
+
+%=====================================================================
+\section{Data audits and corrections}\label{sec:audit}
+Two audits checked every input against the SDTM files and the data guide (SDRG). They covered questionnaire splits, visit mappings, baseline flags, AE de-duplication, entry dates (DM \code{RFSTDTC} equals the first EX dose for all 254 patients) and every visit of every endpoint. The corrections, in order of importance:
+\begin{enumerate}
+\item \textbf{CIBIC+ interim ratings were omitted.} The first version used Week~24 only, although 186 and 146 patients have Week~8 and Week~16 ratings. Fixed: they drive categorical imputation and the simulated trajectories.
+\item \textbf{Known early exits could receive simulated outcomes.} Before passing the 182-day maturity cutoff, patients with a known exit (including a death) could still be given a simulated Week~24 score and post-exit interim scores. This affected up to 35 patients per week, in 114 of 141 weeks. Fixed as in Step~6 of Section~\ref{sec:mc}.
+\item \textbf{AE timing.} AEs were assumed known 3 days after onset; the data guide says they were collected at visits. Fixed (Section~\ref{sec:asof}).
+\item \textbf{Score bounds.} Simulated ADAS-Cog scores were not bounded to $[0,70]$. Fixed.
+\end{enumerate}
+Not used by the forecasts, by design: the RETRIEVAL outcomes (used only as a diagnostic), NPI-X's extra weekly and telephone visits, and 24 AE records with partial dates (one patient's first-AE status). Week~24 visits occur 160--196 days after entry, so five patients were briefly counted as missing before a late score arrived. At week~91 the change from fixes 2--4 moved ADAS-Cog success from $29.4\%$ to $31.4\%$ with the same random seed.
+
+%=====================================================================
+\section{Assumptions register}\label{sec:register}
+
+Every fixed number that affects results is listed here: where it is set, why it has that value, what the pooled data say at week~91 where that can be checked, and how much it matters. Values marked \emph{config} live in \code{config/forecast\_scenarios.json} or \code{config/prior\_presets.json}; values marked \emph{code} are constants in \code{src/forecast\_engine.py}, \code{src/endpoint\_engine.py} or \code{src/final\_analysis.py}. A value is \emph{accepted} if it is a deliberate, documented assumption whose impact is small or shown by a sensitivity analysis.
+
+{\small\setlength{\tabcolsep}{4pt}\raggedright
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.20\textwidth}>{\raggedright\arraybackslash}p{0.15\textwidth}>{\raggedright\arraybackslash}p{0.25\textwidth}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.14\textwidth}@{}}
+\toprule
+Quantity & Value & Basis & Data check (week 91) & Impact \\
+\midrule
+\endfirsthead
+\toprule
+Quantity & Value & Basis & Data check (week 91) & Impact \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{5}{@{}l}{\textbf{Design and definitions}}\\
+Allocation & 1:1:1 (config) & Trial design & Randomised 86 / 84 / 84 & Exact \\
+Enrollment target & 300 (config, editable) & Planned enrollment in the trial summary & -- & Design input \\
+Analysis visit & Week 24, visit 12 & Protocol & -- & Definition \\
+Maturity & 182 days (config) & 168 days to Week 24 plus visit window & -- & Definition \\
+Readout lag & 175 days (config) & 168 days plus 7-day reporting lag & -- & Timing only \\
+Reporting lags & 7 days (assessments); AEs at next visit + 7 days; 0 (entry) (code) & No data-entry dates; AEs collected at visits (SDRG) & -- & Timing only \\
+AE follow-up window & 26 weeks (code) & Treatment period & -- & Definition \\
+Recruitment caps & 104 weeks (code); 26 weeks (config, editable) & Two-year cap for the enrollment-target rule; default calendar limit & -- & Design input \\
+Success rule & High vs.\ placebo, two-sided 5\% & Simulator benchmark; differs from the protocol's co-primary analysis & -- & Definition \\
+Imputations, draws & $m=100$; 500 saved, 1{,}000 live & Computational & MC SE reported & Precision only \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Operational priors (all updated by conjugacy)}}\\
+Recruitment rate & Gamma(2, 1) (config) & Vague; ``2 patients in 1 week'' & Updated 2.67 / week & Small after a few weeks \\
+Week 24 completion & Beta(1, 1) (config) & Vague & Updated 0.44 & Small after week ~35 \\
+Interim availability & Beta(1, 1) (config) & Vague & 0.73 (Week 8), 0.56 (Week 16) & Negligible (tested 5--97\%) \\
+First-AE hazard & Gamma(1, 10) (config) & Vague; replaced Gamma(2, 180), which conflicted with the data & Updated 0.166 / pt-week & Small \\
+NPI-X structural zero & Beta(1, 4) (config) & Vague & Updated with baseline zeros & Small \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{ADAS-Cog model}}\\
+Effect priors & Skeptical / neutral / optimistic (config, editable) & Illustrative scenarios, not estimates & Barely updated (blinding) & \textbf{Largest}; shown as alternatives \\
+Low-dose fraction $\phi$ & 2/3 (config) & Assumption; cannot be checked while blinded & -- & Update moves $-0.54$ to $-0.94$ over $\phi\in[0,1]$ \\
+Placebo change $\beta$ & $\N(2,3^2)$ (config) & Weakly informative & Learned 2.18 (SD 1.47) & Small; cancels in final test \\
+Within-arm SD $\sigma$ & Log-normal, median 6, log-SD 0.25, 24 values on $[3.5,10]$ (config) & Weak prior; formerly fixed at 6 & Learned 5.18 & Robust: alternative priors move $\theta$ by $\le 0.4$ \\
+Baseline slope $\kappa$ & $-0.1$, reference $\bar B=24$ (config) & \textbf{Accepted assumption}: mild adjustment of change for starting severity & Pooled slope $-0.057\pm0.048$; mean baseline 23.7 & Small; the final ANCOVA estimates its own slope \\
+Grids & $\theta$: 241 on $[-18,18]$; $\beta$: 57 on $[-12,16]$ (code) & Numerical quadrature & Edge-mass warning in API & None if prior inside grid \\
+New-patient baselines & Bayesian bootstrap, plus $\N(24,8^2)$ with weight 5 (config) & Reference used only early & Observed SD 12.3 & Small after the first weeks \\
+Missing baseline & Filled with 24 (code) & Reference value & 2 of 244 patients & Negligible \\
+Interim path & $f_v$, $s_v$ estimated weekly; defaults $\tfrac13$, $\tfrac23$, SD 3 until 10 patients (config) & Least squares on observed pairs & $f=0.43, 0.50$; $s=3.5, 5.1$ & Modest; replaced fixed SD 3 \\
+Score bounds & $[0,70]$ (code) & Scale range & -- & Negligible \\
+Power plug-ins & $\beta=2$, baselines $\N(24,8^2)$; $\sigma$, completion and interim rates at posterior means (code) & Power is a fixed-effect ``what if'' & Observed baseline SD 12.3 & Power only, small \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{CIBIC+ model}}\\
+Cutpoints & Equally spaced, $-2.5$ to $2.5$ (code) & Assumption & Ratings $1$--$7$: 0, 1, 11, 36, 27, 3, 0 & Unchecked; scale grid absorbs some \\
+Scale grid & 0.35, 0.5, 0.8, 1.2; weights 0.2/0.3/0.3/0.2 (code) & Weak prior & Learned jointly & Small \\
+Intercept prior & $\N(0,1)$ (code) & Weak & -- & Small \\
+Missing ratings & Categorical MI by arm and latest interim group; Dirichlet(+0.5); fallback below 3 (config) & Uses recorded history; first version wrongly ignored Week 8/16 & 186 / 146 interim ratings in source & MAR; fails under unrecorded worsening \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{NPI-X model}}\\
+Baseline slope & 0.65 on $\log(1+\text{score})$ (code) & Assumption & Pooled slope 0.81 & To revisit (next steps) \\
+Intercept prior & $\N(\bar u^B_t, 1)$ (code) & Centred on observed log baselines & 1.77 & Small \\
+Scale grid & 0.4, 0.6, 0.9, 1.2; weights 0.2/0.3/0.3/0.2 (code) & Weak prior & Learned jointly & Small \\
+Interim path & Estimated weekly; defaults $\tfrac13$, $\tfrac23$, SD 2 (config) & Least squares on observed pairs & $f=0.26, 0.17$; $s=7.5, 9.6$ & Small; interims weakly informative \\
+Missing baseline; power intercept & 5.0; 1.7 (code) & Reference values & 2 patients; mean 1.77 & Negligible \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Safety and missingness}}\\
+AE hazard form & Constant, pooled across arms (code) & Simplest model for first-event counts & -- & Shapes AE forecast; no causal claim \\
+Missing at random & Imputation assumption & Standard primary assumption & Retrieved dropouts $+2.1$ points worse than predicted & \textbf{Large}; tipping grid reported \\
+Dropout by arm & Equal in simulation & Not estimable while blinded & Unblinded check: 69\% vs.\ about 34\% & \textbf{Large}; documented limitation \\
+Known early exits & No simulated Week 24 score or later visits & Fixed after audit & Up to 35 patients per week affected before the fix & Small to moderate \\
+Death & Treated as a missing score & Exploratory estimand & -- & Unknown; noted limitation \\
+\end{longtable}
+}
+
+%=====================================================================
+\section{Assumptions, judgment calls and limitations}
+
+\begin{enumerate}
+\item \textbf{Reporting lags.} The 7-day lag for assessments, and the rule that AEs become known at the next visit plus 7 days, are assumptions, since the data have no entry timestamps.
+\item \textbf{Weak identification of $\theta$.} The pooled mixture likelihood barely informs the treatment effect, so forecasts are driven by the chosen prior. This is a property of blinding, not a defect, and the dashboard shows it.
+\item \textbf{Fixed structural parameters.} All are listed in the register (Section~\ref{sec:register}). The ones still worth revisiting are the NPI-X baseline slope (0.65 against an observed 0.81) and the CIBIC+ cutpoints. The ADAS-Cog baseline slope ($-0.1$) and low-dose fraction ($\tfrac23$) are accepted assumptions with small, documented impact. The within-arm SD and the interim path are no longer fixed; both are learned from the data.
+\item \textbf{Missingness.} This is the most important limitation.
+\begin{itemize}
+\item Apart from known exits and time already survived, the simulation generates dropout independently of outcome and arm, but an unblinded check shows completion of 69\% on placebo vs.\ about 34\% on the drug.
+\item All three analyses assume missing at random. Synthetic validation shows they can give false positives above 50\% when unrecorded worsening drives dropout, and retrieved dropouts did about 2 ADAS-Cog points worse than predicted (Section~\ref{sec:retrieved}).
+\item The tipping-point grid quantifies the consequences.
+\item Death is treated as a missing outcome.
+\end{itemize}
+\item \textbf{Safety.} A constant, pooled first-AE hazard over 26 weeks. It does not separate treatment-emergent events, does not model recurrent events, and makes no causal claim.
+\item \textbf{Priors are illustrative.} They are not elicited from experts or derived from external trials. Operational defaults are deliberately vague so that the data dominate quickly.
+\item \textbf{Grid limits.} Effect grids are finite. The API warns when the prior places more than 1\% of its mass at the grid edge.
+\item \textbf{One replay is one sequence.} Weekly forecasts from a single trial are dependent, so they cannot demonstrate calibration across trials. That needs independent synthetic trials; so far only the grid inference and the final-analysis imputation methods have been checked this way.
+\item \textbf{Benchmark, not replication.} The original study's co-primary endpoints were ADAS-Cog and CIBIC+, and its statistical analysis plan is not in the public data. The success rules here are pre-specified simulator benchmarks, one endpoint at a time, not a reproduction of the original result.
+\end{enumerate}
+
+%=====================================================================
+\iffalse % Hidden: map from mathematics to code and interface
+\section{Map from mathematics to code and interface}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Component & Implementation \\
+\midrule
+As-of tables & \code{src/build\_enrollment\_tables.py}, \code{src/build\_followup\_tables.py} \\
+Conjugate updates and prior conversions & \code{src/forecast\_priors.py}; per-week export \code{src/export\_prior\_checks.py} \\
+ADAS-Cog grid posterior and Monte Carlo & \code{src/forecast\_engine.py} (\code{posterior\_grid}, \code{forecast}) \\
+CIBIC+ and NPI-X models & \code{src/endpoint\_engine.py} \\
+MI, Rubin's rules & \code{src/final\_analysis.py}, \code{src/endpoint\_imputation.py} \\
+Endpoint registry and presets & \code{config/endpoints.json}, \code{config/prior\_presets.json} \\
+Live forecasts & \code{dashboard/serve.py}: \code{POST /api/forecast/v2} \\
+Contract and samples & \code{17\_dashboard\_api\_contract.md}, \code{dashboard/fixtures/} \\
+Dashboard & Status (Section~\ref{sec:descriptive}); Priors vs.\ data (Sections~\ref{sec:conjugate}--\ref{sec:effect}); Forecast and Compare (Sections~\ref{sec:mc}--\ref{sec:outputs}); Methods \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\fi
+
+\end{document}

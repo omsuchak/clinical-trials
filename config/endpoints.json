@@ -32,7 +32,7 @@
       "default_effect_prior": {"family": "normal", "mean": -0.4, "sd": 0.7},
       "effect_limits": {"max_abs": 2, "max_sd": 1.5},
       "model_family": "ordered logistic mixture",
-      "analysis": "high dose versus placebo, two-sided Mann-Whitney test with favorable direction",
+      "analysis": "categorical multiple imputation; Rubin-pooled tie-adjusted probabilistic-index comparison, favorable direction at two-sided 5%",
       "status": "validated_for_exploratory_forecast"
     },
     {
@@ -49,7 +49,7 @@
       "default_effect_prior": {"family": "normal", "mean": -0.3, "sd": 0.5},
       "effect_limits": {"max_abs": 1.5, "max_sd": 1.0},
       "model_family": "censored log-score mixture with structural zeros",
-      "analysis": "high dose minus placebo, baseline-adjusted log1p ANCOVA with multiple imputation",
+      "analysis": "high dose minus placebo, baseline-adjusted log1p ANCOVA with within-arm predictive mean matching and Rubin pooling",
       "status": "validated_for_exploratory_forecast"
     }
   ]
