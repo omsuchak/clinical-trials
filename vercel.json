@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "python3 deploy/build_static.py",
+  "outputDirectory": "deploy/hf_static",
+  "cleanUrls": true
+}

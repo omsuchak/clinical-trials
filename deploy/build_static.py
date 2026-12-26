@@ -25,7 +25,7 @@ def model_info():
         info = {"model_version": serve.MODEL_VERSION, "input_hashes": serve.engine()["hashes"], "static": True}
         MODEL_SNAPSHOT.write_text(json.dumps(info, indent=1) + "\n")
         return info
-    except (FileNotFoundError, OSError):
+    except (ImportError, OSError):  # CI builds have no model inputs or scientific packages
         return json.loads(MODEL_SNAPSHOT.read_text())
 
 
