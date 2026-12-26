@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDISCPILOT01 — Weekly Replay Dashboard</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>CDISCPILOT01 weekly replay dashboard</h1>
+    <div class="sub">Pooled interim view of the completed pilot study, replayed week by week.</div>
+  </header>
+
+  <div class="controls">
+    <div class="row">
+      <button id="prevBtn" title="Previous week (←)">&larr; Prev</button>
+      <input type="range" id="weekSlider" min="0" max="0" step="1" value="0" aria-label="Weekly cutoff">
+      <button id="nextBtn" title="Next week (→)">Next &rarr;</button>
+    </div>
+    <div class="row">
+      <span class="week-label"><span class="date" id="weekDate">—</span> &nbsp;week <span id="weekNum">—</span> of <span id="weekTotal">—</span></span>
+      <select id="weekSelect" aria-label="Select cutoff"></select>
+      <span class="blind" id="blindLine"></span>
+    </div>
+  </div>
+
+  <nav class="tabs">
+    <div class="tab-group"><div class="tab-group-label">Overview</div>
+      <div class="tab-row"><button data-view="health" class="active">Trial health</button></div></div>
+    <div class="tab-group"><div class="tab-group-label">Observed data</div>
+      <div class="tab-row"><button data-view="ops">Operations</button><button data-view="pat">Patients</button></div></div>
+    <div class="tab-group sim"><div class="tab-group-label">Simulation / Forecasting</div>
+      <div class="tab-row"><button data-view="scen">Scenario explorer</button><button data-view="dec">Decision comparison</button></div></div>
+  </nav>
+
+  <main id="main"><div class="view loading-box">Loading…</div></main>
+
+  <footer>
+    Pooled data only. No treatment assignments or patient-level records are exposed. &nbsp;·&nbsp;
+    <a id="specLink">Specs &amp; assumptions</a>
+  </footer>
+
+  <div class="modal-overlay hidden" id="specModal">
+    <div class="modal">
+      <button class="modal-close" id="specClose" title="Close">&times;</button>
+      <div id="specContent"></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

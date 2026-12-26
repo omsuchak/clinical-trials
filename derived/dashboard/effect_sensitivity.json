@@ -1,0 +1,61 @@
+{
+ "cutoff_date": "2014-03-30",
+ "scenario": "neutral",
+ "prior": {
+  "effect_mean": -1.0,
+  "effect_sd": 3.0
+ },
+ "n": 78,
+ "observed_pooled_sd": 5.170392275324831,
+ "rows": [
+  {
+   "label": "Current model",
+   "mean": -0.9210858284408998,
+   "sd": 2.5231751985835293,
+   "residual_sd": 5.180923008956563
+  },
+  {
+   "label": "Low dose has no effect",
+   "mean": -0.5448504372033359,
+   "sd": 2.5386742159249414,
+   "residual_sd": 5.167355757943209
+  },
+  {
+   "label": "Low dose equals high dose",
+   "mean": -0.9378102150599745,
+   "sd": 2.3734442707508987,
+   "residual_sd": 5.162679818810123
+  },
+  {
+   "label": "Within-arm SD prior centred at 5",
+   "mean": -1.0425716119271142,
+   "sd": 2.657894817824673,
+   "residual_sd": 5.068286530313454
+  },
+  {
+   "label": "Within-arm SD prior centred at 7",
+   "mean": -0.8411752780241979,
+   "sd": 2.427926906332751,
+   "residual_sd": 5.276312456651914
+  },
+  {
+   "label": "Within-arm SD prior twice as wide",
+   "mean": -1.0293048160108769,
+   "sd": 2.6449528763894863,
+   "residual_sd": 5.103057832630451
+  },
+  {
+   "label": "Placebo-change prior N(2, 1\u00b2)",
+   "mean": -0.7315266931399862,
+   "sd": 1.7078141946989869,
+   "residual_sd": 5.234252302987615
+  },
+  {
+   "label": "Placebo-change prior N(2, 6\u00b2)",
+   "mean": -0.9823226993809564,
+   "sd": 2.7216473800026977,
+   "residual_sd": 5.165131131307452
+  }
+ ],
+ "note": "Updated ADAS-Cog effect (high dose minus placebo) under one changed assumption at a time."
+}

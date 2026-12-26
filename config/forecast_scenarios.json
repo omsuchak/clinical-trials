@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "draws": 4000,
+  "imputations": 100,
+  "seed": 12345,
+  "target": 300,
+  "allocation": [
+    0.3333333333333333,
+    0.3333333333333333,
+    0.3333333333333334
+  ],
+  "arm_order": [
+    "placebo",
+    "low",
+    "high"
+  ],
+  "low_effect_fraction": 0.6666666667,
+  "residual_sd_prior": {
+    "family": "lognormal",
+    "median": 6.0,
+    "log_sd": 0.25,
+    "grid_min": 3.5,
+    "grid_max": 10.0,
+    "points": 24,
+    "note": "Within-arm SD of baseline-adjusted Week 24 ADAS-Cog change. Previously fixed at 6; now uncertain (90% prior range about 4 to 9) and updated jointly with the effect and placebo change."
+  },
+  "baseline_slope": -0.1,
+  "change_intercept_prior": {
+    "mean": 2.0,
+    "sd": 3.0
+  },
+  "baseline_prior": {
+    "mean": 24.0,
+    "sd": 8.0,
+    "weight": 5.0
+  },
+  "arrival_prior": {
+    "shape": 2.0,
+    "rate": 1.0
+  },
+  "completion_prior": {
+    "alpha": 1.0,
+    "beta": 1.0
+  },
+  "interim8_prior": {"alpha": 1.0, "beta": 1.0},
+  "interim16_prior": {"alpha": 1.0, "beta": 1.0},
+  "ae_risk_prior": {
+    "shape": 1,
+    "rate": 10
+  },
+  "npi_zero_prior": {
+    "alpha": 1,
+    "beta": 4
+  },
+  "interim_path_default": {
+    "note": "Simulated interim score = baseline + fraction x (Week 24 - baseline) + Normal(0, sd^2). Fraction and sd are estimated each week from patients with both the interim and the Week 24 score (least squares through the origin on change from baseline). These defaults apply only while fewer than min_patients have both scores.",
+    "min_patients": 10,
+    "adas_cog_11": {"8": {"fraction": 0.3333, "sd": 3.0}, "16": {"fraction": 0.6667, "sd": 3.0}},
+    "npi_x_9": {"8": {"fraction": 0.3333, "sd": 2.0}, "16": {"fraction": 0.6667, "sd": 2.0}}
+  },
+  "maturity_days": 182,
+  "readout_days": 175,
+  "calendar_horizon_weeks": 26,
+  "scenarios": {
+    "skeptical": {
+      "effect_mean": 0.0,
+      "effect_sd": 2.0
+    },
+    "neutral": {
+      "effect_mean": -1.0,
+      "effect_sd": 3.0
+    },
+    "optimistic": {
+      "effect_mean": -3.0,
+      "effect_sd": 3.0
+    }
+  }
+}

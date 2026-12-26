@@ -1,0 +1,138 @@
+{
+  "metadata": {
+    "type": "fixed scenario power sensitivity",
+    "draws": 1000,
+    "seed": 9012345,
+    "config_hash": "sha256:ef0400d3d0d1ecabd727c4b641188b75096f76bf87ecb9f1e39cbd6a5f69aa8e",
+    "analysis": "exploratory MI ANCOVA; independent Week 24 dropout; Week 8 and 16 availability fixed at 0.5",
+    "target": 300
+  },
+  "cells": [
+    {
+      "effect": 0,
+      "dropout": 0.1,
+      "power": 0.022,
+      "mc_se": 0.0046385342512479085,
+      "valid_trials": 1000
+    },
+    {
+      "effect": 0,
+      "dropout": 0.3,
+      "power": 0.027,
+      "mc_se": 0.00512552436341883,
+      "valid_trials": 1000
+    },
+    {
+      "effect": 0,
+      "dropout": 0.5,
+      "power": 0.026,
+      "mc_se": 0.0050322956987840055,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -1,
+      "dropout": 0.1,
+      "power": 0.198,
+      "mc_se": 0.012601428490452978,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -1,
+      "dropout": 0.3,
+      "power": 0.179,
+      "mc_se": 0.01212266472356635,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -1,
+      "dropout": 0.5,
+      "power": 0.149,
+      "mc_se": 0.01126050620531777,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -2,
+      "dropout": 0.1,
+      "power": 0.601,
+      "mc_se": 0.015485444778888335,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -2,
+      "dropout": 0.3,
+      "power": 0.57,
+      "mc_se": 0.015655669899432602,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -2,
+      "dropout": 0.5,
+      "power": 0.427,
+      "mc_se": 0.015641962792437524,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -3,
+      "dropout": 0.1,
+      "power": 0.923,
+      "mc_se": 0.008430361795320529,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -3,
+      "dropout": 0.3,
+      "power": 0.864,
+      "mc_se": 0.010839926199010766,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -3,
+      "dropout": 0.5,
+      "power": 0.75,
+      "mc_se": 0.013693063937629153,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -4,
+      "dropout": 0.1,
+      "power": 0.996,
+      "mc_se": 0.0019959959919799443,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -4,
+      "dropout": 0.3,
+      "power": 0.989,
+      "mc_se": 0.0032983329122452166,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -4,
+      "dropout": 0.5,
+      "power": 0.928,
+      "mc_se": 0.00817410545564467,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -5,
+      "dropout": 0.1,
+      "power": 0.999,
+      "mc_se": 0.0009994998749374613,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -5,
+      "dropout": 0.3,
+      "power": 1.0,
+      "mc_se": 0.0,
+      "valid_trials": 1000
+    },
+    {
+      "effect": -5,
+      "dropout": 0.5,
+      "power": 0.994,
+      "mc_se": 0.002442130217658347,
+      "valid_trials": 1000
+    }
+  ]
+}

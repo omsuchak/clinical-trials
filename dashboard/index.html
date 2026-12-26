@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xanomeline trial monitor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>Xanomeline trial monitor</h1>
+    <span>CDISCPILOT01 · Phase 2, mild to moderate Alzheimer's disease</span>
+  </div>
+  <span class="blind" title="Only pooled data are shown. No treatment assignments are used or displayed.">Blinded</span>
+</header>
+
+<div class="timeline">
+  <div class="when"><div id="date">—</div><div id="weekNo"></div></div>
+  <div class="steps">
+    <button id="prev" aria-label="Previous week">‹</button>
+    <button id="play" class="play">Play</button>
+    <button id="next" aria-label="Next week">›</button>
+  </div>
+  <input type="range" id="slider" min="0" max="0" value="0" aria-label="Calendar week">
+</div>
+
+<nav>
+  <button data-view="status" class="on">Status</button>
+  <button data-view="assumptions">Priors vs. data</button>
+  <button data-view="forecast">Forecast</button>
+  <button data-view="compare">Compare</button>
+  <button data-view="methods" class="link">Methods</button>
+</nav>
+
+<main id="main"><p class="placeholder">Loading…</p></main>
+
+<div id="scrim"></div>
+<aside id="drawer" hidden>
+  <button id="drawerClose" aria-label="Close">×</button>
+  <div id="drawerBody"></div>
+</aside>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# Write-ups are added later in their final form
+*.md
+*.tex
+*.pdf
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+
+# Raw SDTM files and patient-level derived tables stay local
+cdiscpilot_update2/
+derived/*
+!derived/dashboard/
+derived/dashboard/forecast_week20_demo.json
+
+# Build outputs
+deploy/hf_static/
+deploy/hf_space/
+
+# Python and OS clutter
+__pycache__/
+*.pyc
+.DS_Store

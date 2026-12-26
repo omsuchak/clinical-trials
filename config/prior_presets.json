@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "date": "2026-12-24",
+  "operational": {
+    "arrival": {"family": "gamma", "mean": 2.0, "sd": 1.4142135623730951, "unit": "entries per week"},
+    "completion": {"family": "beta", "mean": 0.5, "concentration": 2.0, "unit": "probability of Week 24 score"},
+    "interim8": {"family": "beta", "mean": 0.5, "concentration": 2.0, "unit": "probability of Week 8 score"},
+    "interim16": {"family": "beta", "mean": 0.5, "concentration": 2.0, "unit": "probability of Week 16 score"},
+    "ae_risk": {"family": "gamma", "mean": 0.1, "sd": 0.1, "unit": "first AE per patient-week"},
+    "npi_zero": {"family": "beta", "mean": 0.2, "concentration": 5.0, "unit": "structural zero probability; NPI-X only"}
+  },
+  "operational_rationale": "Weak illustrative assumptions. The AE and completion centers are not independent trial evidence. The old AE prior expected 0.011 first AEs per patient-week and failed the pooled prior predictive check; the broad replacement covers the observed range without using the completed trial to set an early-week prior.",
+  "effect_presets": {
+    "adas_cog_11": {
+      "skeptical": {"family": "normal", "mean": 0.0, "sd": 2.0},
+      "neutral": {"family": "normal", "mean": -1.0, "sd": 3.0},
+      "optimistic": {"family": "normal", "mean": -3.0, "sd": 3.0}
+    },
+    "cibic_plus": {
+      "skeptical": {"family": "normal", "mean": 0.0, "sd": 0.5},
+      "neutral": {"family": "normal", "mean": -0.4, "sd": 0.7},
+      "optimistic": {"family": "normal", "mean": -1.0, "sd": 0.7}
+    },
+    "npi_x_9": {
+      "skeptical": {"family": "normal", "mean": 0.0, "sd": 0.4},
+      "neutral": {"family": "normal", "mean": -0.3, "sd": 0.5},
+      "optimistic": {"family": "normal", "mean": -0.7, "sd": 0.5}
+    }
+  },
+  "effect_rationale": "Illustrative sensitivity settings for the exploratory high-dose versus placebo contrast. They are not estimated from future weeks of the replay and are not claims about xanomeline's true effect."
+}

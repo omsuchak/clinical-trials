@@ -1,0 +1,36 @@
+{
+  "method": "randomized posterior CDF under discrete grid prior (effect, placebo change and residual SD drawn from the prior)",
+  "replicates": 100,
+  "subjects_per_trial": 40,
+  "seed": 13122,
+  "rank_histogram": {
+    "edges": [
+      0.0,
+      0.1,
+      0.2,
+      0.30000000000000004,
+      0.4,
+      0.5,
+      0.6000000000000001,
+      0.7000000000000001,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "counts": [
+      11,
+      8,
+      7,
+      10,
+      10,
+      9,
+      10,
+      17,
+      6,
+      12
+    ]
+  },
+  "central_90_percent_coverage": 0.87,
+  "coverage_mc_se": 0.03363034344160047,
+  "scope": "Algorithm check under model assumptions; does not validate clinical fit"
+}

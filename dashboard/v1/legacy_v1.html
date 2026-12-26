@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDISCPILOT01 — Weekly Replay Dashboard</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1c2430;
+    --muted: #5d6b7a;
+    --faint: #8a97a5;
+    --line: #e2e6eb;
+    --accent: #2563eb;
+    --accent-soft: #dbe7fd;
+    --warn-bg: #fff8e6;
+    --warn-ink: #7a5b00;
+    --warn-line: #f0dfa0;
+    --pending-bg: #f3f4f6;
+    --radius: 10px;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 20px 48px; }
+
+  header h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+  header .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+  .badge {
+    font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    background: var(--accent-soft); color: #17418f; border: 1px solid #c2d6f8;
+  }
+  .badge.warn { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-line); }
+
+  .controls {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px 16px; margin-bottom: 14px;
+  }
+  .controls .row { display: flex; align-items: center; gap: 10px; }
+  .controls .row + .row { margin-top: 10px; }
+  .controls button {
+    font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 7px;
+    border: 1px solid var(--line); background: #fafbfc; cursor: pointer; color: var(--ink);
+  }
+  .controls button:hover:not(:disabled) { background: #eff2f5; }
+  .controls button:disabled { opacity: 0.4; cursor: default; }
+  .controls select {
+    font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 7px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  .controls input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .week-label { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  .week-label .date { font-weight: 650; }
+
+  .tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+  .tabs button {
+    font: inherit; font-size: 13.5px; padding: 8px 16px; border-radius: 8px 8px 0 0;
+    border: 1px solid var(--line); border-bottom: none; background: #eceff2;
+    color: var(--muted); cursor: pointer;
+  }
+  .tabs button.active { background: var(--panel); color: var(--ink); font-weight: 600; }
+
+  .view { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .view h2 { font-size: 14px; margin: 0 0 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .view h3 { font-size: 13px; margin: 22px 0 8px; font-weight: 650; }
+  .hidden { display: none; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fbfcfd;
+  }
+  .card .label { font-size: 11.5px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; }
+  .card .value { font-family: var(--mono); font-size: 22px; font-weight: 600; margin-top: 3px; }
+  .card .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--faint); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  td.num, th.num { text-align: right; font-family: var(--mono); }
+  tr:last-child td { border-bottom: none; }
+
+  .countbar { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+  .countbar .name { flex: 0 0 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .countbar .bar { height: 12px; background: var(--accent-soft); border-radius: 3px; min-width: 2px; }
+  .countbar .n { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  svg text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+  .chart-note { font-size: 12px; color: var(--faint); margin-top: 6px; }
+
+  .note {
+    margin-top: 18px; font-size: 12.5px; color: var(--warn-ink);
+    background: var(--warn-bg); border: 1px solid var(--warn-line);
+    border-radius: 8px; padding: 10px 12px;
+  }
+  .note ul { margin: 6px 0 0; padding-left: 18px; }
+
+  .pending {
+    border: 1.5px dashed #c8cfd8; border-radius: var(--radius); background: var(--pending-bg);
+    padding: 28px 22px; text-align: center; color: var(--muted);
+  }
+  .pending .big { font-size: 16px; font-weight: 650; color: var(--ink); margin-bottom: 6px; }
+  .pending ul { text-align: left; max-width: 520px; margin: 14px auto 0; font-size: 13px; line-height: 1.7; }
+
+  footer { margin-top: 22px; font-size: 12px; color: var(--faint); line-height: 1.6; }
+  footer a { color: var(--muted); cursor: pointer; }
+
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(20, 28, 38, 0.45);
+    display: flex; align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-overlay.hidden { display: none; }
+  .modal {
+    background: var(--panel); border-radius: var(--radius); max-width: 860px;
+    width: calc(100% - 40px); max-height: 82vh; overflow-y: auto; padding: 22px 26px;
+    position: relative; box-shadow: 0 12px 40px rgba(0,0,0,0.25);
+  }
+  .modal-close {
+    position: sticky; top: 0; float: right; font: inherit; font-size: 20px; line-height: 1;
+    border: none; background: none; color: var(--faint); cursor: pointer; padding: 4px;
+  }
+  .modal-close:hover { color: var(--ink); }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button {
+    font: inherit; font-size: 12.5px; padding: 5px 12px; border: none; background: #fafbfc;
+    color: var(--muted); cursor: pointer; border-right: 1px solid var(--line);
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .heat { border-collapse: collapse; }
+  .heat td, .heat th { border: 1px solid var(--line); padding: 6px 10px; text-align: center; font-family: var(--mono); font-size: 12px; }
+  .heat th { background: #fafbfc; }
+  .fc-controls { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; font-size: 13px; }
+  .fc-controls .lbl { color: var(--faint); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 6px; }
+  .loading-box { border: 1px dashed #c8cfd8; border-radius: 8px; padding: 16px; text-align: center; color: var(--faint); font-size: 13px; background: #fafbfc; }
+  .err { padding: 40px; text-align: center; color: #a33; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>CDISCPILOT01 weekly replay dashboard</h1>
+    <div class="sub">Pooled interim view of the completed pilot study, replayed week by week.</div>
+  </header>
+
+  <div class="controls">
+    <div class="row">
+      <button id="prevBtn" title="Previous week">&larr; Prev</button>
+      <input type="range" id="weekSlider" min="0" max="0" step="1" value="0">
+      <button id="nextBtn" title="Next week">Next &rarr;</button>
+    </div>
+    <div class="row">
+      <span class="week-label"><span class="date" id="weekDate">—</span> &nbsp;week <span id="weekNum">—</span> of <span id="weekTotal">—</span></span>
+      <select id="weekSelect"></select>
+    </div>
+  </div>
+
+  <nav class="tabs">
+    <button data-view="ops" class="active">Operations</button>
+    <button data-view="pat">Patients</button>
+    <button data-view="fc">Forecast</button>
+  </nav>
+
+  <main id="main"></main>
+
+  <footer>
+    <span id="foot"></span>
+    <a id="specLink">Specs &amp; assumptions</a>
+  </footer>
+
+  <div class="modal-overlay hidden" id="specModal">
+    <div class="modal">
+      <button class="modal-close" id="specClose" title="Close">&times;</button>
+      <div id="specContent"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const UNAV = "unavailable";
+const PATHS = ["derived/dashboard/weekly.json", "../derived/dashboard/weekly.json", "/derived/dashboard/weekly.json", "weekly.json"];
+
+let DATA = null, idx = 0, view = "ops";
+let FC = null, FCF = null, FSENS = null, FCAL = null, fcfPromise = null, fcByCutoff = {};
+let fScenario = "neutral", fStop = "target";
+
+const $ = s => document.querySelector(s);
+const fmt = v => (v === null || v === undefined || Number.isNaN(v)) ? UNAV : Number(v).toLocaleString("en-US");
+const fmt1 = v => (v === null || v === undefined || Number.isNaN(v)) ? UNAV : Number(v).toFixed(1);
+
+async function fetchFirst(paths, required) {
+  let lastErr = null;
+  for (const p of paths) {
+    try {
+      const r = await fetch(p);
+      if (r.ok) return await r.json();
+    } catch (e) { lastErr = e; }
+  }
+  if (required) throw lastErr || new Error("weekly.json not found. Serve from the project root: python3 -m http.server 8000");
+  return null;
+}
+
+async function load() {
+  const weekly = await fetchFirst(PATHS, true);
+  const analytics = await fetchFirst(["derived/dashboard/forecast_analytics.json", "../derived/dashboard/forecast_analytics.json", "/derived/dashboard/forecast_analytics.json"], false);
+  return { weekly, analytics };
+}
+
+function loadFullForecast() {
+  if (fcfPromise) return fcfPromise;
+  fcfPromise = Promise.all([
+    fetchFirst(["derived/dashboard/forecast_weekly.json", "../derived/dashboard/forecast_weekly.json"], false),
+    fetchFirst(["derived/dashboard/forecast_sensitivity.json", "../derived/dashboard/forecast_sensitivity.json"], false),
+    fetchFirst(["derived/dashboard/forecast_calibration.json", "../derived/dashboard/forecast_calibration.json"], false),
+  ]).then(([f, s, c]) => { FCF = f; FSENS = s; FCAL = c; if (view === "fc") render(); });
+  return fcfPromise;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+}
+
+function card(label, value, sub) {
+  return `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div>` +
+    (sub ? `<div class="sub">${esc(sub)}</div>` : "") + `</div>`;
+}
+
+function countBars(counts, maxName) {
+  const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+  if (!entries.length) return `<div class="chart-note">${UNAV}</div>`;
+  const max = Math.max(...entries.map(e => e[1]), 1);
+  return entries.map(([k, v]) =>
+    `<div class="countbar"><span class="name" title="${esc(k)}">${esc(k)}</span>` +
+    `<span class="bar" style="width:${Math.max(1, v / max * 100)}%"></span>` +
+    `<span class="n">${fmt(v)}</span></div>`).join("");
+}
+
+function shortDate(d) { return d.slice(2); }
+
+function recruitmentChart() {
+  const weeks = DATA.weeks;
+  const W = 920, H = 260, PL = 46, PR = 14, PT = 14, PB = 30;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const target = weeks[idx].assumed_planned_target || 300;
+  const maxCum = Math.max(...weeks.slice(0, idx + 1).map(w => w.cumulative_screened || 0), target, 1);
+  const ymax = Math.ceil(maxCum * 1.06);
+  const x = i => PL + (weeks.length === 1 ? 0 : i / (weeks.length - 1)) * iw;
+  const y = v => PT + ih - (v / ymax) * ih;
+  const path = (key) => weeks.slice(0, idx + 1)
+    .map((w, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(w[key] || 0).toFixed(1)}`).join("");
+
+  let ticks = "";
+  const step = Math.max(1, Math.round((idx + 1) / 6));
+  for (let i = 0; i <= idx; i += step) {
+    ticks += `<line x1="${x(i)}" y1="${PT + ih}" x2="${x(i)}" y2="${PT + ih + 4}" stroke="#c8cfd8"/>` +
+      `<text x="${x(i)}" y="${PT + ih + 18}" text-anchor="middle">${shortDate(weeks[i].cutoff_date)}</text>`;
+  }
+  let yticks = "";
+  for (let v = 0; v <= ymax; v += Math.max(25, Math.round(ymax / 5 / 25) * 25)) {
+    yticks += `<line x1="${PL - 4}" y1="${y(v)}" x2="${PL}" y2="${y(v)}" stroke="#c8cfd8"/>` +
+      `<line x1="${PL}" y1="${y(v)}" x2="${PL + iw}" y2="${y(v)}" stroke="#eef1f4"/>` +
+      `<text x="${PL - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  const ty = y(target);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Cumulative recruitment">
+    ${yticks}${ticks}
+    <line x1="${PL}" y1="${ty}" x2="${PL + iw}" y2="${ty}" stroke="#a33" stroke-dasharray="5 4"/>
+    <text x="${PL + iw - 4}" y="${ty - 5}" text-anchor="end" fill="#a33">assumed target ${target}</text>
+    <path d="${path("cumulative_screened")}" fill="none" stroke="#9db8e8" stroke-width="1.8"/>
+    <path d="${path("cumulative_treatment_entries")}" fill="none" stroke="${getComputedStyle(document.documentElement).getPropertyValue("--accent")}" stroke-width="2.4"/>
+    <circle cx="${x(idx)}" cy="${y(weeks[idx].cumulative_treatment_entries || 0)}" r="4" fill="${"#2563eb"}"/>
+    <rect x="${PL}" y="${PT}" width="${iw}" height="${ih}" fill="none" stroke="#e2e6eb"/>
+  </svg>
+  <div class="chart-note">Cumulative screened (light blue) and treatment entries (dark blue) through the selected cutoff only. Later weeks are not drawn.</div>`;
+}
+
+function arrivalsChart() {
+  const weeks = DATA.weeks;
+  const lo = Math.max(0, idx - 15);
+  const win = weeks.slice(lo, idx + 1);
+  const W = 920, H = 150, PL = 34, PR = 10, PT = 10, PB = 28;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const maxV = Math.max(...win.map(w => Math.max(w.new_screened || 0, w.new_treatment_entries || 0)), 1);
+  const bw = iw / win.length;
+  const y = v => PT + ih - (v / maxV) * ih;
+  let bars = "", labels = "";
+  win.forEach((w, i) => {
+    const x0 = PL + i * bw;
+    const s = w.new_screened || 0, t = w.new_treatment_entries || 0;
+    bars += `<rect x="${(x0 + bw * 0.12).toFixed(1)}" y="${y(s).toFixed(1)}" width="${(bw * 0.34).toFixed(1)}" height="${(PT + ih - y(s)).toFixed(1)}" fill="#9db8e8"/>`;
+    bars += `<rect x="${(x0 + bw * 0.52).toFixed(1)}" y="${y(t).toFixed(1)}" width="${(bw * 0.34).toFixed(1)}" height="${(PT + ih - y(t)).toFixed(1)}" fill="#2563eb"/>`;
+    if (i === 0 || i === win.length - 1 || i % 5 === 0)
+      labels += `<text x="${(x0 + bw / 2).toFixed(1)}" y="${PT + ih + 16}" text-anchor="middle">${shortDate(w.cutoff_date)}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Weekly arrivals">${bars}${labels}
+    <rect x="${PL}" y="${PT}" width="${iw}" height="${ih}" fill="none" stroke="#e2e6eb"/></svg>
+  <div class="chart-note">New screened (light) and new treatment entries (dark) per week, trailing 16 weeks ending at the cutoff.</div>`;
+}
+
+function adasChart(rows) {
+  if (!rows || !rows.length) return `<div class="chart-note">${UNAV}</div>`;
+  const sorted = [...rows].sort((a, b) => a.visit_number - b.visit_number);
+  const W = 920, H = 210, PL = 40, PR = 10, PT = 12, PB = 54;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const ymax = Math.max(...sorted.map(r => (r.mean || 0) + (r.sd || 0)), 10) * 1.1;
+  const bw = iw / sorted.length;
+  const y = v => PT + ih - (Math.max(v, 0) / ymax) * ih;
+  let g = "";
+  sorted.forEach((r, i) => {
+    if (r.mean === null || r.mean === undefined) return;
+    const cx = PL + i * bw + bw / 2;
+    const bh = PT + ih - y(r.mean);
+    g += `<rect x="${(cx - bw * 0.3).toFixed(1)}" y="${y(r.mean).toFixed(1)}" width="${(bw * 0.6).toFixed(1)}" height="${bh.toFixed(1)}" fill="#5b8def"/>`;
+    if (r.sd !== null && r.sd !== undefined) {
+      g += `<line x1="${cx}" y1="${y(r.mean + r.sd)}" x2="${cx}" y2="${y(Math.max(r.mean - r.sd, 0))}" stroke="#1c2430" stroke-width="1.2"/>` +
+        `<line x1="${cx - 4}" y1="${y(r.mean + r.sd)}" x2="${cx + 4}" y2="${y(r.mean + r.sd)}" stroke="#1c2430" stroke-width="1.2"/>` +
+        `<line x1="${cx - 4}" y1="${y(Math.max(r.mean - r.sd, 0))}" x2="${cx + 4}" y2="${y(Math.max(r.mean - r.sd, 0))}" stroke="#1c2430" stroke-width="1.2"/>`;
+    }
+    g += `<text x="${cx}" y="${PT + ih + 14}" text-anchor="middle" transform="rotate(-35 ${cx} ${PT + ih + 14})">${esc(r.visit)}</text>`;
+    g += `<text x="${cx}" y="${y(r.mean) - 4}" text-anchor="middle" font-size="10">n=${r.n}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="ADAS-Cog by visit">${g}
+    <rect x="${PL}" y="${PT}" width="${iw}" height="${ih}" fill="none" stroke="#e2e6eb"/></svg>
+  <div class="chart-note">Mean recorded ADAS-Cog total per visit with &plusmn;1 SD whiskers. Means pool changing groups of patients across visits; not longitudinal trajectories.</div>`;
+}
+
+function adasTable(rows) {
+  if (!rows || !rows.length) return `<div class="chart-note">${UNAV}</div>`;
+  const sorted = [...rows].sort((a, b) => a.visit_number - b.visit_number);
+  return `<table><thead><tr><th>Visit</th><th class="num">n</th><th class="num">Mean</th><th class="num">SD</th></tr></thead><tbody>` +
+    sorted.map(r => `<tr><td>${esc(r.visit)}</td><td class="num">${fmt(r.n)}</td><td class="num">${fmt1(r.mean)}</td><td class="num">${fmt1(r.sd)}</td></tr>`).join("") +
+    `</tbody></table>`;
+}
+
+function renderOps(w) {
+  return `<div class="view"><h2>Operations — week of ${esc(w.cutoff_date)}</h2>
+    <div class="cards">
+      ${card("Screened (cum.)", fmt(w.cumulative_screened), `+${fmt(w.new_screened)} this week`)}
+      ${card("Screen failures (cum.)", fmt(w.cumulative_screen_failures), `+${fmt(w.new_screen_failures)} this week`)}
+      ${card("Treatment entries (cum.)", fmt(w.cumulative_treatment_entries), `+${fmt(w.new_treatment_entries)} this week`)}
+      ${card("Screening pending", fmt(w.screening_pending), "screened, no known outcome yet")}
+      ${card("Sites seen to date", fmt(w.sites_seen_to_date), "first record proxy, not activation")}
+      ${card("Gap to target", fmt(w.gap_to_assumed_target), `of assumed target ${fmt(w.assumed_planned_target)}`)}
+    </div>
+    <h3>Cumulative recruitment</h3>${recruitmentChart()}
+    <h3>Weekly arrivals</h3>${arrivalsChart()}
+    <h3>Visit records received</h3>
+    <div class="chart-note" style="margin-bottom:6px">${fmt(w.visits_received_rows)} visit rows available by the cutoff. Record counts, not completion rates among eligible patients.</div>
+    ${countBars(w.visits_by_label)}
+  </div>`;
+}
+
+function renderPat(w) {
+  const b = w.baseline_entered || {};
+  return `<div class="view"><h2>Patients — week of ${esc(w.cutoff_date)}</h2>
+    <div class="cards">
+      ${card("Entered cohort", fmt(b.n), "pooled across arms")}
+      ${card("Mean age", fmt1(b.age_mean), "entered by cutoff")}
+      ${card("AE records", fmt(w.ae_observed_rows), "incl. screening events")}
+      ${card("Subjects with AE", fmt(w.ae_subjects), "not treatment-emergent incidence")}
+      ${card("Serious AE records", fmt(w.ae_serious_rows), "")}
+    </div>
+    <h3>Baseline characteristics (entered cohort)</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
+      <div><h3 style="margin-top:0">Sex</h3>${countBars(b.sex_counts)}</div>
+      <div><h3 style="margin-top:0">Race</h3>${countBars(b.race_counts)}</div>
+    </div>
+    <h3>ADAS-Cog total by visit</h3>${adasChart(w.adas_totals_by_visit)}${adasTable(w.adas_totals_by_visit)}
+    <h3>Disposition events</h3>
+    <div class="chart-note" style="margin-bottom:6px">Event counts by term; a patient can contribute to more than one.</div>
+    ${countBars(w.disposition_counts)}
+    <div class="note">AE counts include screening-period events and do not represent treatment-emergent incidence. Missing values display as "${UNAV}".</div>
+  </div>`;
+}
+
+function pct(x, d = 1) { return (x === null || x === undefined || Number.isNaN(x)) ? UNAV : (x * 100).toFixed(d) + "%"; }
+function pm(v) { return (v === null || v === undefined) ? "" : ` ±${(v * 100).toFixed(1)}`; }
+function p3(v) { return (v === null || v === undefined || Number.isNaN(v)) ? UNAV : Number(v).toFixed(2); }
+function ci(ci95) { return Array.isArray(ci95) && ci95.length === 2 ? `[${fmt1(ci95[0])}, ${fmt1(ci95[1])}]` : UNAV; }
+
+function histSVG(hist, color, height = 140) {
+  if (!hist || !hist.edges || !hist.counts) return `<div class="chart-note">${UNAV}</div>`;
+  const W = 460, H = height, PT = 8, PB = 20, PL = 6, PR = 6;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const max = Math.max(...hist.counts, 1);
+  const bw = iw / hist.counts.length;
+  let bars = "";
+  hist.counts.forEach((c, i) => {
+    const h = (c / max) * ih;
+    bars += `<rect x="${(PL + i * bw).toFixed(1)}" y="${(PT + ih - h).toFixed(1)}" width="${Math.max(bw - 1, 1).toFixed(1)}" height="${h.toFixed(1)}" fill="${color}"/>`;
+  });
+  const lo = hist.edges[0], hi = hist.edges[hist.edges.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${bars}
+    <text x="${PL}" y="${H - 5}" text-anchor="start">${fmt1(lo)}</text>
+    <text x="${W - PR}" y="${H - 5}" text-anchor="end">${fmt1(hi)}</text></svg>`;
+}
+
+function densitySVG(prior, updated) {
+  if (!prior || !prior.x || !updated || !updated.x) return `<div class="chart-note">${UNAV}</div>`;
+  const W = 920, H = 230, PL = 40, PR = 14, PT = 12, PB = 26;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const xmin = Math.min(prior.x[0], updated.x[0]), xmax = Math.max(prior.x[prior.x.length - 1], updated.x[updated.x.length - 1]);
+  const ymax = Math.max(...prior.mass, ...updated.mass) * 1.05;
+  const X = v => PL + (v - xmin) / (xmax - xmin) * iw;
+  const Y = v => PT + ih - (v / ymax) * ih;
+  const poly = g => `M${X(g.x[0]).toFixed(1)},${Y(0).toFixed(1)} ` +
+    g.x.map((v, i) => `L${X(v).toFixed(1)},${Y(g.mass[i]).toFixed(1)}`).join(" ") + ` L${X(g.x[g.x.length - 1]).toFixed(1)},${Y(0).toFixed(1)} Z`;
+  const zx = X(Math.max(xmin, Math.min(0, xmax)));
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Prior vs updated effect">
+    <path d="${poly(prior)}" fill="#9db8e8" fill-opacity="0.45" stroke="#7c9fd8" stroke-width="1.4"/>
+    <path d="${poly(updated)}" fill="none" stroke="#1d4ed8" stroke-width="2.2"/>
+    <line x1="${zx}" y1="${PT}" x2="${zx}" y2="${PT + ih}" stroke="#a33" stroke-dasharray="4 4"/>
+    <text x="${zx + 4}" y="${PT + 12}" fill="#a33">no effect</text>
+    <text x="${PL}" y="${H - 6}">${fmt1(xmin)}</text><text x="${W - PR}" y="${H - 6}" text-anchor="end">${fmt1(xmax)}</text>
+    <rect x="${PL}" y="${PT}" width="${iw}" height="${ih}" fill="none" stroke="#e2e6eb"/>
+  </svg>
+  <div class="chart-note">ADAS-Cog Week 24 treatment effect (high dose minus placebo; negative favors treatment). Filled = prior grid, outline = updated posterior. Grid mass, shared axis.</div>`;
+}
+
+function bandSVG(band, current, target) {
+  if (!band || !band.length) return `<div class="chart-note">${UNAV}</div>`;
+  const W = 920, H = 230, PL = 44, PR = 14, PT = 12, PB = 26;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const n = band.length;
+  const ymax = Math.max(target, current + Math.max(...band.map(b => b.p10_p50_p90[2]))) * 1.06;
+  const X = i => PL + (n === 1 ? 0 : (i) / (n - 1)) * iw;
+  const Y = v => PT + ih - (v / ymax) * ih;
+  const p = band.map(b => b.p10_p50_p90);
+  const top = p.map((v, i) => `${i === 0 ? "M" : "L"}${X(i).toFixed(1)},${Y(current + v[2]).toFixed(1)}`).join("");
+  const bot = [...p].reverse().map((v, i) => `L${X(n - 1 - i).toFixed(1)},${Y(current + v[0]).toFixed(1)}`).join("");
+  const med = p.map((v, i) => `${i === 0 ? "M" : "L"}${X(i).toFixed(1)},${Y(current + v[1]).toFixed(1)}`).join("");
+  const ty = Y(target);
+  const step = Math.max(1, Math.round(n / 8));
+  let ticks = "";
+  for (let i = 0; i < n; i += step) ticks += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">+${band[i].week}w</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Enrollment forecast">
+    <path d="${top} ${bot} Z" fill="#9db8e8" fill-opacity="0.35"/>
+    <path d="${med}" fill="none" stroke="#2563eb" stroke-width="2.2"/>
+    <line x1="${PL}" y1="${ty}" x2="${PL + iw}" y2="${ty}" stroke="#a33" stroke-dasharray="5 4"/>
+    <text x="${PL + iw - 4}" y="${ty - 5}" text-anchor="end" fill="#a33">target ${target}</text>
+    <line x1="${PL}" y1="${Y(current)}" x2="${PL + iw}" y2="${Y(current)}" stroke="#5d6b7a" stroke-dasharray="2 3"/>
+    <text x="${PL + 4}" y="${Y(current) - 5}" fill="#5d6b7a">entered ${current}</text>
+    ${ticks}
+    <rect x="${PL}" y="${PT}" width="${iw}" height="${ih}" fill="none" stroke="#e2e6eb"/>
+  </svg>
+  <div class="chart-note">Forecast cumulative treatment entries beyond the cutoff: median line with p10–p90 band. Weeks shown relative to cutoff.</div>`;
+}
+
+function sensTable() {
+  if (!FSENS || !FSENS.cells) return `<div class="chart-note">${UNAV}</div>`;
+  const effects = [...new Set(FSENS.cells.map(c => c.effect))].sort((a, b) => a - b);
+  const drops = [...new Set(FSENS.cells.map(c => c.dropout))].sort((a, b) => a - b);
+  const get = (e, d) => FSENS.cells.find(c => c.effect === e && c.dropout === d);
+  const shade = p => `rgba(37,99,235,${(0.06 + 0.8 * Math.min(p, 1)).toFixed(2)})`;
+  return `<table class="heat"><thead><tr><th>True effect \\ Dropout</th>${drops.map(d => `<th>${(d * 100).toFixed(0)}%</th>`).join("")}</tr></thead><tbody>` +
+    effects.map(e => `<tr><th>${e} pts</th>${drops.map(d => {
+      const c = get(e, d);
+      return c ? `<td style="background:${shade(c.power)}" title="MC SE ${(c.mc_se * 100).toFixed(1)}%">${pct(c.power)}</td>` : `<td>${UNAV}</td>`;
+    }).join("")}</tr>`).join("") + `</tbody></table>
+  <div class="chart-note">Fixed-scenario power: repeated synthetic trials at each true effect and dropout rate (n=${FSENS.metadata.target} target, ${FSENS.metadata.draws} draws, shared random draws across cells).</div>`;
+}
+
+function calibChart() {
+  if (!FCAL || !FCAL.rank_histogram) return `<div class="chart-note">${UNAV}</div>`;
+  const { counts } = FCAL.rank_histogram;
+  const W = 460, H = 120, PT = 8, PB = 18, PL = 6, PR = 6;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const max = Math.max(...counts, 1), bw = iw / counts.length, expect = counts.reduce((a, b) => a + b, 0) / counts.length;
+  let bars = "";
+  counts.forEach((c, i) => { const h = c / max * ih; bars += `<rect x="${(PL + i * bw).toFixed(1)}" y="${(PT + ih - h).toFixed(1)}" width="${Math.max(bw - 1, 1).toFixed(1)}" height="${h.toFixed(1)}" fill="#7c9fd8"/>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${bars}
+    <line x1="${PL}" y1="${PT + ih - expect / max * ih}" x2="${PL + iw}" y2="${PT + ih - expect / max * ih}" stroke="#a33" stroke-dasharray="4 3"/></svg>
+  <div class="chart-note">SBC rank histogram (${FCAL.replicates} synthetic trials; dashed = uniform expectation). Central 90% coverage ${pct(FCAL.central_90_percent_coverage)}${pm(FCAL.coverage_mc_se)} pp MC SE. ${esc(FCAL.scope)}</div>`;
+}
+
+function renderFcPending(reason) {
+  return `<div class="view"><h2>Forecast</h2>
+    <div class="pending"><div class="big">Forecast — ${esc(reason)}</div>
+    <div>Model outputs are not available for this cutoff.</div></div></div>`;
+}
+
+function renderFc(w) {
+  if (!FC || !FC.weeks) return renderFcPending("no forecast export found (forecast_analytics.json missing)");
+  const fcw = fcByCutoff[w.cutoff_date];
+  if (!fcw || fcw.status !== "ok") return renderFcPending("week pending");
+  const a = fcw.scenarios[fScenario];
+  if (!a) return renderFcPending("scenario unavailable");
+
+  const full = FCF && FCF.weeks ? FCF.weeks.find(x => x.cutoff_date === w.cutoff_date) : null;
+  const fs = full && full.scenarios ? full.scenarios[fScenario] : null;
+  const stop = fs && fs.stopping_scenarios ? fs.stopping_scenarios[fStop] : null;
+  const success = fStop === "target" ? a.success_target : a.success_calendar;
+  const model = FCF && FCF.metadata && FCF.metadata.model ? FCF.metadata.model : "exploratory blinded forecast";
+  const draws = FCF && FCF.metadata ? FCF.metadata.draws : null;
+
+  const scenBtn = s => `<button class="${fScenario === s ? "on" : ""}" onclick="setFScenario('${s}')">${s}</button>`;
+  const stopBtn = (k, label) => `<button class="${fStop === k ? "on" : ""}" onclick="setFStop('${k}')">${label}</button>`;
+
+  const detail = fs ? "" : `<div class="loading-box">Loading detailed export (forecast_weekly.json, ~12 MB)… cards and histograms below use the compact analytics export.</div>`;
+  const density = fs ? densitySVG(fs.prior, fs.updated) : detail;
+  const band = stop ? bandSVG(stop.enrollment_band, w.cumulative_treatment_entries || 0, fs.stopping_scenarios[fStop] ? 300 : 300) : detail;
+  const cwk = stop && stop.completion_weeks_given_reached ? stop.completion_weeks_given_reached : null;
+  const check = fs ? fs.posterior_predictive_check : a.predictive_check;
+  const safety = fs ? fs.safety : null;
+
+  return `<div class="view"><h2>Forecast — week of ${esc(w.cutoff_date)}</h2>
+    <div class="chart-note" style="margin-bottom:10px">Model: ${esc(model)}${draws ? ` · ${fmt(draws)} draws per scenario and stopping rule` : ""}. Exploratory complete-case analysis — the planned multiple-imputation analysis is not yet implemented. Scenarios are alternative prior assumptions with no probability weights.</div>
+    <div class="fc-controls">
+      <span><span class="lbl">Scenario</span><span class="seg">${scenBtn("skeptical")}${scenBtn("neutral")}${scenBtn("optimistic")}</span></span>
+      <span><span class="lbl">Stopping rule</span><span class="seg">${stopBtn("target", "Reach target 300")}${stopBtn("calendar", "26-week horizon")}</span></span>
+    </div>
+    <div class="cards">
+      ${card("P(success)", pct(success && success.p) + (success ? pm(success.mc_se) : ""), `${fStop} stopping rule, MC SE`)}
+      ${card("Power", pct(a.power && a.power.p) + (a.power ? pm(a.power.mc_se) : ""), `fixed effect ${fmt1(a.power && a.power.scenario_effect)} pts, n=${a.power ? a.power.target : "?"}`)}
+      ${card("P(reach target)", pct(a.prob_reach_target && a.prob_reach_target.p), "target stopping rule")}
+      ${card("Future entries", a.future_entries ? fmt(a.future_entries.p10_p50_p90[1]) : UNAV, a.future_entries ? `p10–p90: ${fmt(a.future_entries.p10_p50_p90[0])}–${fmt(a.future_entries.p10_p50_p90[2])}` : "")}
+      ${card("Weeks to finish", cwk ? fmt(cwk.p50) : UNAV, cwk ? `p10–p90: ${fmt(cwk.p10)}–${fmt(cwk.p90)} (given target reached)` : "needs detailed export")}
+      ${card("AE affected (fcst)", a.affected_subjects ? fmt1(a.affected_subjects.mean) : UNAV, a.affected_subjects ? `95% interval ${ci(a.affected_subjects.ci95)}` : "")}
+      ${card("Missing W24 (fcst)", a.missing_week24 ? fmt1(a.missing_week24.mean) : UNAV, a.missing_week24 ? `95% interval ${ci(a.missing_week24.ci95)}` : "")}
+      ${card("Observed W24 pairs", fmt(a.observed_week24_pairs), safety ? `mature subjects ${fmt(fs.mature_subjects)}` : "")}
+    </div>
+    <h3>Treatment effect: prior vs updated</h3>
+    <div class="chart-note" style="margin-bottom:6px">Prior mean ${p3(a.effect_prior_mean)} &plusmn; ${p3(a.effect_prior_sd)} · Updated mean ${p3(a.effect_updated_mean)} &plusmn; ${p3(a.effect_updated_sd)} ADAS-Cog points. Pooled data weakly identify the effect; the prior dominates.</div>
+    ${density}
+    <h3>Predicted final estimated effect</h3>
+    <div class="chart-note" style="margin-bottom:6px">Distribution of the final ANCOVA point estimate across simulated trials. Mean ${p3(a.predictive_difference && a.predictive_difference.mean)}, 95% interval ${a.predictive_difference ? ci(a.predictive_difference.ci95) : UNAV}. This is outcome variation, not parameter uncertainty.</div>
+    <div style="max-width:560px">${histSVG(a.predictive_difference && a.predictive_difference.histogram, "#5b8def")}</div>
+    <h3>Enrollment forecast (${fStop === "target" ? "until target or 104w" : "26-week horizon"})</h3>
+    ${band}
+    <h3>Safety</h3>
+    <div class="chart-note" style="margin-bottom:6px">${safety ? `Observed affected subjects ${fmt(safety.observed_affected)} over ${fmt1(safety.person_weeks)} person-weeks; hazard posterior mean ${p3(safety.hazard_posterior_mean)}/wk. ` : ""}Forecast affected subjects (pooled first-AE hazard; not treatment-emergent incidence):</div>
+    <div style="max-width:560px">${histSVG(a.affected_subjects && a.affected_subjects.histogram, "#8a97a5")}</div>
+    <h3>Predictive check</h3>
+    <div class="chart-note">${check && check.n ? `Pooled W24 change, observed mean ${p3(check.observed_mean)} (n=${check.n})` + (check.replicated_mean ? ` vs replicated ${p3(check.replicated_mean.mean)} ${ci(check.replicated_mean.ci95)}` : " (replicated distribution in detailed export)") : "Insufficient observed W24 pairs for a predictive check at this cutoff."}</div>
+    ${fs && check && check.replicated_mean && check.replicated_mean.histogram ? `<div style="max-width:560px">${histSVG(check.replicated_mean.histogram, "#7c9fd8")}</div>` : ""}
+    <h3>Power sensitivity</h3>${sensTable()}
+    <h3>Calibration</h3>${calibChart()}
+    <div class="note">Forecasts are scenario-conditioned, not observed treatment differences. Full metadata limitations: ${FCF && FCF.metadata && FCF.metadata.limitations ? FCF.metadata.limitations.map(esc).join(" · ") : "loading…"}</div>
+  </div>`;
+}
+
+function setFScenario(s) { fScenario = s; render(); }
+function setFStop(k) { fStop = k; render(); }
+
+function renderSpec() {
+  const m = DATA.metadata;
+  return `<div><h2 style="font-size:14px;margin:0 0 12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em">Specs &amp; assumptions</h2>
+    <p style="margin-top:0;font-size:13.5px">Pooled interim view of the completed pilot study, replayed week by week. Each cutoff shows only records whose assumed availability date is on or before that Sunday.</p>
+    <h3>Data source</h3>
+    <table>
+      <tbody>
+        <tr><td style="width:200px"><b>Primary input</b></td><td>Local updated CDISCPILOT SDTM package (<code>cdiscpilot_update2/SDTM</code>, 31 XPT files, SDTM 3.2, 29 Sep 2017 snapshot). Corresponds to the PHUSE SDTM reference (github.com/phuse-org/phuse-scripts, data/sdtm/cdiscpilot01).</td></tr>
+        <tr><td><b>Reference only</b></td><td>GitHub PHUSE ADaM (data/adam/cdiscpilot01) — a different release, unreconciled against local keys and derivations. Not used in this dashboard.</td></tr>
+        <tr><td><b>Dashboard input</b></td><td><code>derived/dashboard/weekly.json</code> — pooled weekly aggregates only. No raw XPTs, patient tables or treatment assignments are exposed.</td></tr>
+      </tbody>
+    </table>
+    <h3>Assumptions</h3>
+    <table>
+      <tbody>
+        <tr><td style="width:200px"><b>Blinding</b></td><td>${esc(m.blinding)}. Weekly views pool all arms; a coded arm label could still reveal group differences, so assignments are omitted entirely.</td></tr>
+        <tr><td><b>Weekly cutoff</b></td><td>${esc(m.cutoff)}.</td></tr>
+        <tr><td><b>Availability lag</b></td><td>Follow-up records assumed available ${m.followup_lag_days} days after the clinical event, AE records ${m.ae_lag_days} days, enrollment records ${m.enrollment_lag_days} days. These are synthetic reporting delays approximating data entry — not observed site behavior.</td></tr>
+        <tr><td><b>Planned target</b></td><td>300 subjects across three arms (TS.PLANSUB). The completed study had 254 treatment entries. The target is a replay-planning assumption.</td></tr>
+      </tbody>
+    </table>
+    <h3>Limitations</h3>
+    <ul style="font-size:13.5px;line-height:1.7;margin-top:4px">
+      ${m.limitations.map(l => `<li>${esc(l)}</li>`).join("")}
+    </ul>
+    <div class="note">The full JSON is a local demonstration artifact containing future weeks; each view renders only the selected cutoff. A production deployment would enforce cutoff and permissions server-side.</div>
+  </div>`;
+}
+
+function render() {
+  const w = DATA.weeks[idx];
+  $("#weekDate").textContent = w.cutoff_date;
+  $("#weekNum").textContent = idx + 1;
+  $("#prevBtn").disabled = idx === 0;
+  $("#nextBtn").disabled = idx === DATA.weeks.length - 1;
+  $("#weekSlider").value = idx;
+  $("#weekSelect").value = idx;
+  history.replaceState(null, "", "#w" + idx);
+  const html = view === "ops" ? renderOps(w) : view === "pat" ? renderPat(w) : renderFc(w);
+  $("#main").innerHTML = html;
+}
+
+function setIdx(i) {
+  idx = Math.max(0, Math.min(DATA.weeks.length - 1, i));
+  render();
+}
+
+async function init() {
+  let res;
+  try { res = await load(); }
+  catch (e) { $("#main").innerHTML = `<div class="view err">${esc(e.message || e)}</div>`; return; }
+  DATA = res.weekly;
+  FC = res.analytics;
+  if (FC && FC.weeks) fcByCutoff = Object.fromEntries(FC.weeks.map(x => [x.cutoff_date, x]));
+
+  $("#foot").innerHTML = "Pooled data only — no treatment assignments or patient-level records are exposed. &nbsp;·&nbsp; ";
+  const modal = $("#specModal");
+  const closeModal = () => modal.classList.add("hidden");
+  $("#specLink").onclick = () => { $("#specContent").innerHTML = renderSpec(); modal.classList.remove("hidden"); };
+  $("#specClose").onclick = closeModal;
+  modal.onclick = e => { if (e.target === modal) closeModal(); };
+
+  $("#weekTotal").textContent = DATA.weeks.length;
+  $("#weekSlider").max = DATA.weeks.length - 1;
+  $("#weekSelect").innerHTML = DATA.weeks.map((w, i) => `<option value="${i}">${w.cutoff_date}</option>`).join("");
+
+  const m2 = location.hash.match(/^#w(\d+)$/);
+  idx = m2 ? Math.min(DATA.weeks.length - 1, +m2[1]) : 0;
+
+  $("#prevBtn").onclick = () => setIdx(idx - 1);
+  $("#nextBtn").onclick = () => setIdx(idx + 1);
+  $("#weekSlider").oninput = e => setIdx(+e.target.value);
+  $("#weekSelect").onchange = e => setIdx(+e.target.value);
+  document.querySelectorAll(".tabs button").forEach(b =>
+    b.onclick = () => { view = b.dataset.view; if (view === "fc") loadFullForecast(); document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b)); render(); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") { closeModal(); return; }
+    if (e.key === "ArrowLeft") setIdx(idx - 1);
+    else if (e.key === "ArrowRight") setIdx(idx + 1);
+  });
+  render();
+}
+init();
+</script>
+</body>
+</html>
