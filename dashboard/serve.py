@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "src"))
 DRAWS = 2000
 # Hosted deployments cap simulated trials per run so requests finish within platform time limits.
 MAX_DRAWS = int(os.environ.get("MAX_DRAWS", 4000))
-MODEL_VERSION = "exploratory-mi-v5"
+MODEL_VERSION = "exploratory-mi-v6"
 MAX_BODY = 64 * 1024
 _engine = {}
 _lock = threading.Lock()
@@ -46,7 +46,7 @@ def input_hashes():
     data = data_dir()
     ae = data / "followup/ae_onsets.csv"
     files = {f"data/{rel}": data / rel for rel in ["patient_weekly.csv", "enrollment_weekly.csv",
-             "followup/assessments_adas.csv", "followup/assessments_all.csv", "followup/disposition.csv"]}
+             "followup/assessments_adas.csv", "followup/assessments_all.csv", "followup/disposition.csv", "followup/visits.csv"]}
     files["data/ae"] = ae if ae.exists() else ROOT / "cdiscpilot_update2/SDTM/ae.xpt"
     for rel in ["config/forecast_scenarios.json", "config/endpoints.json", "src/forecast_engine.py",
                 "src/endpoint_engine.py", "src/final_analysis.py", "src/endpoint_imputation.py", "src/forecast_priors.py", "dashboard/serve.py"]:

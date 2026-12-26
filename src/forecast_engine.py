@@ -8,7 +8,7 @@ import os
 
 import numpy as np
 import pandas as pd
-from final_analysis import fit_mi
+from final_analysis import fit_mi, tipping_grid
 from forecast_priors import operational_updates, interim_update
 def logsumexp(x, axis=None, keepdims=False):
     return np.logaddexp.reduce(x, axis=axis, keepdims=keepdims)
@@ -168,6 +168,26 @@ def fit_final(y, baseline, arm):
 
 
 AE_ONSETS = DATA / "followup/ae_onsets.csv"
+VISITS = DATA / "followup/visits.csv"
+# Assessments and AEs reach the team this many days after the visit at which they are recorded.
+VISIT_LAG_DAYS = 7
+
+
+def ae_available_dates(ae, visits):
+    """AEs were collected at visits (SDRG), so an AE becomes known at the first visit on or after
+    its onset, plus the reporting lag. Without a later visit, onset plus the lag is used."""
+    v = visits[["USUBJID", "event_date"]].dropna().sort_values("event_date")
+    a = ae.reset_index().sort_values("date")
+    merged = pd.merge_asof(a.dropna(subset=["date"]), v.rename(columns={"event_date": "visit"}), left_on="date", right_on="visit",
+                           by="USUBJID", direction="forward")
+    merged["available_date"] = merged.visit.fillna(merged.date) + pd.Timedelta(days=VISIT_LAG_DAYS)
+    return merged.set_index("index").available_date.reindex(ae.index)
+
+
+def load_visits():
+    v = pd.read_csv(VISITS, usecols=["USUBJID", "event_date", "available_date"])
+    v["event_date"], v["available_date"] = pd.to_datetime(v.event_date), pd.to_datetime(v.available_date)
+    return v
 
 
 def load_safety():
@@ -184,29 +204,63 @@ def load_safety():
         "STUDY TERMINATED BY SPONSOR"]), ["USUBJID", "event_date", "available_date"]].copy()
     exits["event_date"] = pd.to_datetime(exits.event_date)
     exits["available_date"] = pd.to_datetime(exits.available_date)
-    return ae[["USUBJID", "date"]].dropna(), exits
+    ae = ae[["USUBJID", "date"]].dropna().copy()
+    visits = load_visits()
+    ae["available_date"] = ae_available_dates(ae, visits)
+    return ae, exits, visits
+
+
+def known_exits(p, cutoff, safety):
+    """Exit date for patients whose early exit is known by the cutoff (NaT otherwise)."""
+    exits = safety[1]
+    seen = exits.loc[exits.available_date.le(cutoff)].groupby("USUBJID").event_date.min()
+    return p.subject_id.map(seen)
+
+
+def active_completion_scale(p, cutoff, safety, maturity_days):
+    """1 / P(still in the study at day d), estimated from mature patients, for each enrolled patient.
+
+    The completion probability p counts all mature patients. A patient still in the study at day d
+    has already survived part of the dropout risk, so P(scored | in study at d) = p / S(d).
+    """
+    exit_date = known_exits(p, cutoff, safety)
+    mature = p.entry_date + pd.Timedelta(days=maturity_days) <= cutoff
+    exit_day = (exit_date - p.entry_date).dt.days
+    days_in = (cutoff - p.entry_date).dt.days.clip(lower=0, upper=maturity_days).to_numpy()
+    if mature.sum() < 10:
+        return np.ones(len(p)), exit_date
+    mature_exit = exit_day[mature].to_numpy(float)
+    survival = np.array([np.mean(~(mature_exit < d)) for d in days_in])
+    scale = np.where(mature.to_numpy() | exit_date.notna().to_numpy(), 1.0, 1 / np.maximum(survival, 1e-6))
+    return scale, exit_date
 
 
 def safety_state(p, cutoff, safety):
-    ae, exits = safety
-    # AE availability uses a three day lag. Exit availability follows the follow-up export.
-    effective = cutoff - pd.Timedelta(days=3)
-    first = ae.loc[ae.date.le(effective)].merge(p[["subject_id", "entry_date"]],
+    ae, exits, visits = safety
+    # AEs are known once reported at a visit (see ae_available_dates); follow-up for AEs is known up to
+    # each patient's last reported visit. Exit availability follows the follow-up export.
+    effective = cutoff
+    first = ae.loc[ae.available_date.le(cutoff)].merge(p[["subject_id", "entry_date"]],
         left_on="USUBJID", right_on="subject_id", how="inner")
     first = first.loc[first.date.ge(first.entry_date)]
     first = first.groupby("subject_id").date.min()
-    exits_seen = exits.loc[exits.available_date.le(cutoff)].groupby("USUBJID").event_date.min()
-    stop = p.subject_id.map(exits_seen)
+    stop = known_exits(p, cutoff, safety)
+    last_seen = p.subject_id.map(visits.loc[visits.available_date.le(cutoff)].groupby("USUBJID").event_date.max())
+    seen_until = pd.concat([last_seen.fillna(p.entry_date), p.entry_date], axis=1).max(axis=1)
     horizon = p.entry_date + pd.Timedelta(days=182)
-    censor = pd.concat([horizon, pd.Series(effective, index=p.index), stop], axis=1).min(axis=1)
+    censor = pd.concat([horizon, seen_until, stop], axis=1).min(axis=1)
     event = p.subject_id.map(first)
     has = event.notna() & event.le(censor)
     risk_end = censor.where(~has, event)
     exposure_weeks = ((risk_end-p.entry_date).dt.days.clip(lower=0)/7).sum()
     remaining = ((horizon-pd.concat([p.entry_date, pd.Series(effective, index=p.index)], axis=1).max(axis=1)).dt.days.clip(lower=0)/7)
-    remaining = ((pd.concat([p.entry_date, horizon], axis=1).max(axis=1)-pd.concat([p.entry_date, pd.Series(effective, index=p.index)], axis=1).max(axis=1)).dt.days.clip(lower=0)/7)
+    remaining = ((pd.concat([p.entry_date, horizon], axis=1).max(axis=1)-pd.concat([p.entry_date, seen_until], axis=1).max(axis=1)).dt.days.clip(lower=0)/7)
     remaining = remaining.where(~has & stop.isna(), 0)
     return int(has.sum()), float(exposure_weeks), remaining.to_numpy(float)
+
+
+# Missing-data tipping grid: points added to imputed high-dose and placebo Week 24 scores (higher is worse).
+TIPPING = {"delta_high": [0, 1, 2, 3, 4, 5, 6], "delta_placebo": [0, 2, 4]}
 
 
 def power_simulation(cfg, effect, completion, seed, draws, interim_rates=(.5,.5), sigma=None, path=None):
@@ -219,9 +273,9 @@ def power_simulation(cfg, effect, completion, seed, draws, interim_rates=(.5,.5)
         b = np.clip(rng.normal(cfg["baseline_prior"]["mean"], cfg["baseline_prior"]["sd"], n), 0, 70)
         arm = rng.choice(3, n, p=cfg["allocation"])
         offsets = np.array([0, effect*cfg["low_effect_fraction"], effect])
-        y = b + cfg["baseline_slope"]*(b-cfg["baseline_prior"]["mean"]) + cfg["change_intercept_prior"]["mean"] + offsets[arm] + rng.normal(0, sigma, n)
-        week8 = b + path["8"]["fraction"]*(y-b) + rng.normal(0, path["8"]["sd"], n)
-        week16 = b + path["16"]["fraction"]*(y-b) + rng.normal(0, path["16"]["sd"], n)
+        y = np.clip(b + cfg["baseline_slope"]*(b-cfg["baseline_prior"]["mean"]) + cfg["change_intercept_prior"]["mean"] + offsets[arm] + rng.normal(0, sigma, n), 0, 70)
+        week8 = np.clip(b + path["8"]["fraction"]*(y-b) + rng.normal(0, path["8"]["sd"], n), 0, 70)
+        week16 = np.clip(b + path["16"]["fraction"]*(y-b) + rng.normal(0, path["16"]["sd"], n), 0, 70)
         week8[rng.random(n) > interim_rates[0]] = np.nan
         week16[rng.random(n) > interim_rates[1]] = np.nan
         y[rng.random(n) > completion] = np.nan
@@ -290,6 +344,9 @@ def forecast(p, elapsed, cfg, scenario, seed, safety, draws=None, on_draw=None):
     interim = {visit:interim_update(p, cutoff, visit, cfg[f"interim{visit}_prior"]) for visit in (8,16)}
     interim_draws = {visit:rng.beta(v["alpha"],v["beta"],M) for visit,v in interim.items()}
     path = interim_path(p, cfg, "adas_cog_11")
+    active_scale, exit_date = active_completion_scale(p, cutoff, safety, cfg["maturity_days"])
+    exited = exit_date.notna().to_numpy()
+    gone_before = {v: (exit_date < p.entry_date + pd.Timedelta(days=v*7)).fillna(False).to_numpy() for v in (8, 16)}
     power = power_simulation(cfg, scenario["effect_mean"], float(completion.mean()), seed+1000000, M,
                              interim_rates=tuple(float(interim_draws[v].mean()) for v in (8,16)), sigma=sigma_mean, path=path)
     results = {}
@@ -302,6 +359,7 @@ def forecast(p, elapsed, cfg, scenario, seed, safety, draws=None, on_draw=None):
         diffs, wins, ae_counts, dropout_counts, readout_weeks = [], [], [], [], []
         complete_case_diffs, complete_case_wins = [], []
         sensitivity = {"delta_2": [], "delta_4": []}
+        tipping = TIPPING | {"cells": []}
         # Draw weekly arrivals until target or horizon. This also gives time to target.
         arrivals = rng.poisson(rate[:, None], size=(M, horizon))
         cumulative = np.minimum(np.cumsum(arrivals, axis=1), n_remaining)
@@ -332,17 +390,22 @@ def forecast(p, elapsed, cfg, scenario, seed, safety, draws=None, on_draw=None):
                 ll = norm.logpdf(change[:, None], loc=intercepts[m]+offsets, scale=sigmas[m]) + np.log(cfg["allocation"])
                 probs = np.exp(ll-logsumexp(ll, axis=1, keepdims=True))
                 arm[np.flatnonzero(observed)] = (rng.random(len(probs))[:, None] > np.cumsum(probs, axis=1)).sum(axis=1).clip(0, 2)
-            y = b + cfg["baseline_slope"]*(b-center) + intercepts[m]+offsets[arm]+rng.normal(0, sigmas[m], len(b))
-            week8 = b + path["8"]["fraction"]*(y-b) + rng.normal(0, path["8"]["sd"], len(b))
-            week16 = b + path["16"]["fraction"]*(y-b) + rng.normal(0, path["16"]["sd"], len(b))
+            y = np.clip(b + cfg["baseline_slope"]*(b-center) + intercepts[m]+offsets[arm]+rng.normal(0, sigmas[m], len(b)), 0, 70)
+            week8 = np.clip(b + path["8"]["fraction"]*(y-b) + rng.normal(0, path["8"]["sd"], len(b)), 0, 70)
+            week16 = np.clip(b + path["16"]["fraction"]*(y-b) + rng.normal(0, path["16"]["sd"], len(b)), 0, 70)
             for visit, values in [(8, week8), (16, week16)]:
                 values[rng.random(len(values)) > interim_draws[visit][m]] = np.nan
+                # No visits after a known early exit.
+                values[:len(p)][gone_before[visit]] = np.nan
                 known = p[f"week{visit}"].to_numpy(float)
                 values[:len(p)][np.isfinite(known)] = known[np.isfinite(known)]
                 past = (p.entry_date + pd.Timedelta(days=visit*7+7) <= cutoff).to_numpy()
                 values[:len(p)][past & ~np.isfinite(known)] = np.nan
             # Retain known outcomes, simulate future completion for those not yet mature.
             keep = rng.random(len(b)) < completion[m]
+            # Enrolled patients still in the study complete with p / S(d); known exits never do.
+            keep[:len(p)] = rng.random(len(p)) < np.minimum(1, completion[m] * active_scale)
+            keep[:len(p)][exited] = False
             keep[:len(p)][mature] = observed[mature]
             keep[:len(p)][observed] = True
             y[:len(p)][observed] = end[observed]
@@ -361,6 +424,12 @@ def forecast(p, elapsed, cfg, scenario, seed, safety, draws=None, on_draw=None):
                                      m=cfg.get("imputations", 100), delta_high=delta, bounds=(0, 70))
                     if shifted["valid"]:
                         sensitivity[label].append(shifted["success"])
+                # Separate random stream, so the grid leaves every other result unchanged.
+                cells = tipping_grid(y, b, arm, np.random.default_rng([seed, 9091, m]), week8, week16,
+                                     m=cfg.get("imputations", 100), bounds=(0, 70),
+                                     deltas_high=TIPPING["delta_high"], deltas_placebo=TIPPING["delta_placebo"])
+                if cells is not None:
+                    tipping["cells"].append(cells)
             dropout_counts.append(int((~keep).sum()))
             if nnew:
                 last_entry_week = int(times[m]) if hit[m] else int(np.flatnonzero(arrivals[m] > 0)[-1] + 1)
@@ -394,6 +463,11 @@ def forecast(p, elapsed, cfg, scenario, seed, safety, draws=None, on_draw=None):
             for w in np.quantile(readout_weeks, [.1, .5, .9])]
         if stop == "target":
             results[stop]["missing_data_sensitivity"] = {k: probability(v) for k, v in sensitivity.items()}
+            if tipping["cells"]:
+                cells = np.array(tipping["cells"], dtype=float)
+                results[stop]["tipping_grid"] = {"delta_high": TIPPING["delta_high"], "delta_placebo": TIPPING["delta_placebo"],
+                                                 "success": np.nanmean(cells, axis=0).round(4).tolist(), "trials": len(cells),
+                                                 "note": "Success when imputed (not observed) outcomes are made worse by these ADAS-Cog points, by arm."}
     # Replicate pooled Week 24 changes under the fitted mixture for a model check.
     if observed.sum() >= 2:
         ncheck = int(observed.sum())

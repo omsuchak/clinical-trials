@@ -46,6 +46,9 @@ def build(out):
         ["USUBJID", "DSDECOD", "event_date", "available_date"]], out, "followup/disposition.csv")
     ae = pd.read_sas(ROOT / "cdiscpilot_update2/SDTM/ae.xpt", format="xport", encoding="latin1")[["USUBJID", "AESTDTC"]]
     rows["ae_onsets"] = write(ae, out, "followup/ae_onsets.csv")
+    # Visit dates: AEs are reported at visits, and follow-up for AEs is known up to the last visit.
+    rows["visits"] = write(pd.read_csv(d / "followup/visits.csv", dtype={"USUBJID": str})[
+        ["USUBJID", "event_date", "available_date"]], out, "followup/visits.csv")
     return rows
 
 

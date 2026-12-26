@@ -19,7 +19,7 @@ function overview() {
     ["Rebuild the data", "Keep only records available by the selected week."],
     ["Update assumptions", "Combine each prior with the pooled data seen so far."],
     ["Simulate the rest", "Play the remaining trial forward thousands of times."],
-    ["Run the final test", "Analyse every simulated trial exactly as the real one would be."],
+    ["Run the final test", "Analyse every simulated trial with a pre-specified benchmark analysis (no statistical analysis plan is available for this study)."],
   ];
   return `<div class="flow">${steps.map(([h, t], i) => `<div class="flow-step"><span>${i + 1}</span><b>${h}</b><p>${t}</p></div>`).join("")}</div>
     <p>The share of simulated trials whose final test succeeds is the <b>probability of success</b>. Each endpoint is simulated separately, and the three probabilities are never combined into one trial result. Recruitment stops at the enrollment target (within 2 years) or at a calendar limit.</p>

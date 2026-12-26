@@ -29,9 +29,11 @@ def main():
         if f.name != "forecast_week20_demo.json":
             shutil.copy2(f, OUT / "derived/dashboard" / f.name)
     # Write-ups are published only when explicitly requested (python3 deploy/build_static.py --with-docs).
-    docs = "--with-docs" in sys.argv and all((ROOT / f).exists() for f in DOCS)
-    for f in DOCS if docs else []:
+    available = [f for f in DOCS if (ROOT / f).exists()] if "--with-docs" in sys.argv else []
+    for f in available:
         shutil.copy2(ROOT / f, OUT / f)
+    # The Methods tab links to the mathematical methods PDF, so the link is shown only if it is published.
+    docs = "18_mathematical_methods.pdf" in available
     api = OUT / "api"
     api.mkdir()
     endpoints = json.loads((ROOT / "config/endpoints.json").read_text())["endpoints"]

@@ -13,8 +13,10 @@ const FILES = {
   sensitivity: "derived/dashboard/forecast_sensitivity.json",
   calibration: "derived/dashboard/forecast_calibration.json",
   effectSensitivity: "derived/dashboard/effect_sensitivity.json",
+  powerCurves: "derived/dashboard/power_curves.json",
+  retrieved: "derived/dashboard/retrieved_dropouts.json",
 };
-const BACKGROUND = ["full", "endpointFull", "sensitivity", "calibration", "effectSensitivity"];
+const BACKGROUND = ["full", "endpointFull", "sensitivity", "calibration", "effectSensitivity", "powerCurves", "retrieved"];
 
 async function get(rel) {
   try {

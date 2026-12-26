@@ -274,6 +274,9 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
     mature = (p.entry_date + pd.Timedelta(days=cfg["maturity_days"]) <= cutoff).to_numpy()
     observed = np.isfinite(p.week24.to_numpy(float))
     affected, exposure, remaining_risk = fe.safety_state(p, cutoff, safety)
+    active_scale, exit_date = fe.active_completion_scale(p, cutoff, safety, cfg["maturity_days"])
+    exited = exit_date.notna().to_numpy()
+    gone_before = {v: (exit_date < p.entry_date + pd.Timedelta(days=v*7)).fillna(False).to_numpy() for v in (8, 16)}
     updates = operational_updates(cfg, int(elapsed.new_treatment_entries.sum()), len(elapsed),
                                   int((mature & observed).sum()), int((mature & ~observed).sum()),
                                   affected, exposure)
@@ -331,11 +334,14 @@ def forecast_endpoint(p, elapsed, cfg, prior, spec, seed, safety, draws=None, on
                 w16 = np.clip(w16, 0, 108)
             for visit, values in ((8, w8), (16, w16)):
                 values[rng.random(len(values)) > interim_draws[visit][m]] = np.nan
+                values[:len(p)][gone_before[visit]] = np.nan
                 known = p[f"week{visit}"].to_numpy(float)
                 values[:len(p)][np.isfinite(known)] = known[np.isfinite(known)]
                 past = (p.entry_date + pd.Timedelta(days=visit*7+7) <= cutoff).to_numpy()
                 values[:len(p)][past & ~np.isfinite(known)] = np.nan
             keep = rng.random(len(y)) < completion[m]
+            keep[:len(p)] = rng.random(len(p)) < np.minimum(1, completion[m] * active_scale)
+            keep[:len(p)][exited] = False
             keep[:len(p)][mature] = observed[mature]
             keep[:len(p)][observed] = True
             y[:len(p)][observed] = p.week24.to_numpy(float)[observed]

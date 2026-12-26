@@ -26,6 +26,11 @@ def main():
     disposition = pd.read_csv(follow / "disposition.csv")
     ae = pd.read_sas(RAW / "ae.xpt", format="xport", encoding="latin1")
     ae = dated_table(ae, "ae.xpt", "AESTDTC", ["AESEV", "AESER", "EPOCH"], 3, ["AESEQ"])
+    # AEs were collected at visits (SDRG), so they become known at the next visit plus the reporting lag.
+    import forecast_engine as fe
+    onset = pd.to_datetime(ae.event_date, errors="coerce")
+    by_visit = fe.ae_available_dates(pd.DataFrame({"USUBJID": ae.USUBJID, "date": onset}), fe.load_visits())
+    ae["available_date"] = by_visit.where(onset.notna(), pd.to_datetime(ae.available_date))
     for frame in [visits, assessments, disposition, ae]:
         frame["available_date"] = pd.to_datetime(frame.available_date)
     rows = []
@@ -62,7 +67,7 @@ def main():
         })
     payload = {"metadata":{
         "version":1, "blinding":"pooled; no treatment assignments",
-        "cutoff":"Sunday inclusive", "followup_lag_days":json.loads((follow / "followup_manifest.json").read_text())["followup_reporting_lag_days"], "ae_lag_days":3,
+        "cutoff":"Sunday inclusive", "followup_lag_days":json.loads((follow / "followup_manifest.json").read_text())["followup_reporting_lag_days"], "ae_availability":"next recorded visit on or after onset, plus 7 days",
         "enrollment_lag_days":0,
         "limitations":["Clinical dates with assumed reporting delays","AE counts include screening and are not treatment-emergent incidence",
                        "Visit counts are records, not eligible completion rates","Disposition counts are events, not mutually exclusive patient states",

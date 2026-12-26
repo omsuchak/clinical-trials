@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "MODEL_DATA_DIR=model_inputs python3 deploy/build_static.py --live",
+  "buildCommand": "MODEL_DATA_DIR=model_inputs python3 deploy/build_static.py --live --with-docs",
   "outputDirectory": "deploy/hf_static",
   "cleanUrls": true,
   "functions": {
