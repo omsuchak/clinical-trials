@@ -1,7 +1,7 @@
 import { D, at } from "../data.js";
 import { state, cutoff, currentEndpoint, currentResult } from "../state.js";
 import { esc, int, dec, pct, range, isNum } from "../fmt.js";
-import { DIST, curve, span } from "../stats.js";
+import { DIST, curve, span, normalFit } from "../stats.js";
 import { densityPair, C } from "../charts.js";
 import { scenarioBar, SHORT } from "./scenariobar.js";
 import { info, legendItem } from "./ui.js";
@@ -35,11 +35,26 @@ function conjugateRow({ title, unit, tip, family, prior, post, observed, dataTex
       <dl>
         <div><dt>Prior</dt><dd>${fmt(pc.mean)} <span>${range(pc.q05, pc.q95, fmt)}</span></dd><dd class="dist">${esc(DIST[family].label(prior))}</dd></div>
         <div><dt>Data</dt><dd>${hasData ? fmt(observed) : "—"}</dd><dd class="dist">${esc(dataText)}</dd></div>
-        <div><dt>Updated</dt><dd class="acc">${fmt(qc.mean)} <span>${range(qc.q05, qc.q95, fmt)}</span></dd></div>
+        <div><dt>Updated</dt><dd class="acc">${fmt(qc.mean)} <span>${range(qc.q05, qc.q95, fmt)}</span></dd><dd class="dist">${hasData ? esc(postLabel(family, post)) : "same as prior"}</dd></div>
       </dl>
     </div>
     <div class="arow-chart">${densityPair({ prior: pc, post: qc, marker: hasData ? observed : null, markerLabel: "observed", xFmt: fmt, means: [pc.mean, qc.mean] })}${narrower(DIST[family].sd(prior), DIST[family].sd(post))}</div>
   </article>` };
+}
+
+// Exact posterior name. Prior plus counts, so whole numbers unless the prior is fractional.
+function postLabel(family, p) {
+  const n = v => v >= 100 ? int(Math.round(v)) : sig(v);
+  return family === "gamma" ? `Gamma(${n(p.shape)}, ${n(p.rate)})` : `Beta(${n(p.alpha)}, ${n(p.beta)})`;
+}
+
+// The grid posterior has no closed form; name the closest standard shape only when it fits well.
+const FIT_GAP = 0.02;
+function approxLabel(x, mass, pairs, log = false) {
+  if (!pairs) return "same as prior";
+  const f = normalFit(log ? x.map(Math.log) : x, mass);
+  if (f.gap > FIT_GAP) return "no standard form";
+  return log ? `≈ Log-normal, median ${sig(Math.exp(f.mean))}` : `≈ Normal(${sig(f.mean)}, ${sig(f.sd)}²)`;
 }
 
 const sig = v => isNum(v) ? String(+v.toPrecision(3)).replace(/^-/, "−") : "—";
@@ -65,7 +80,7 @@ function effectRow(pairs) {
       <dl>
         <div><dt>Prior</dt><dd>${sig(p.mean)} <span>SD ${sig(p.sd)}</span></dd><dd class="dist">Normal(${sig(p.mean)}, ${sig(p.sd)}²)</dd></div>
         <div><dt>Data</dt><dd>${int(pairs)}</dd><dd class="dist">pooled Week 24 scores, arms unknown</dd></div>
-        <div><dt>Updated</dt><dd class="acc">${r ? `${sig(r.updated.mean)} <span>SD ${sig(r.updated.sd)}</span>` : waiting}</dd></div>
+        <div><dt>Updated</dt><dd class="acc">${r ? `${sig(r.updated.mean)} <span>SD ${sig(r.updated.sd)}</span>` : waiting}</dd>${r ? `<dd class="dist">${approxLabel(r.updated.x, r.updated.mass, pairs)}</dd>` : ""}</div>
       </dl>
     </div>
     <div class="arow-chart">${densityPair({ prior, post, marker: 0, markerLabel: "no effect", xFmt: v => sig(v), means: [r ? r.prior.mean : p.mean, r ? r.updated.mean : null] })}${r ? narrower(r.prior.sd, r.updated.sd) : ""}</div>
@@ -95,7 +110,7 @@ function updateEquation(pairs) {
       ${term(`∏<sub>i</sub> [ N(z<sub>i</sub>; β, σ²) + N(z<sub>i</sub>; β + <b>⅔θ</b>, σ²) + N(z<sub>i</sub>; β + <b>θ</b>, σ²) ]`, "likelihood: placebo + low dose + high dose",
         "Arm means: placebo β, low β + ⅔θ, high β + θ\n⅔: assumed low-dose share of the effect\nEach arm ⅓ (1:1:1); the constant ⅓ cancels\nSame observed zᵢ in all three terms")}
     </div>
-    <div class="eq-note">i: the ${int(pairs)} patients with a Week 24 score; z<sub>i</sub>: baseline-adjusted change. Computed on a (θ, β, σ) grid; each curve below is one parameter's marginal.${pairs ? "" : " No scores yet, so every curve equals its prior."}</div>
+    <div class="eq-note">i: the ${int(pairs)} patients with a Week 24 score; z<sub>i</sub>: baseline-adjusted change. Computed on a (θ, β, σ) grid; each curve below is one parameter's marginal. The marginals have no exact named form, so ≈ marks the closest standard one.${pairs ? "" : " No scores yet, so every curve equals its prior."}</div>
   </div>`;
 }
 
@@ -108,7 +123,7 @@ function density(x, mass) {
 }
 
 // The two other unknowns learned together with θ. Shown when the model exports them (ADAS-Cog).
-function nuisanceRows() {
+function nuisanceRows(pairs) {
   const res = currentResult();
   const n = res && res.r.nuisance, pc = res && res.r.posterior_predictive_check;
   if (!n) return "";
@@ -120,7 +135,7 @@ function nuisanceRows() {
       <dl>
         <div><dt>Prior</dt><dd>${prior[0]}</dd><dd class="dist">${prior[1]}</dd></div>
         <div><dt>Data</dt><dd>${data[0]}</dd><dd class="dist">${data[1]}</dd></div>
-        <div><dt>Updated</dt><dd class="acc">${upd}</dd></div>
+        <div><dt>Updated</dt><dd class="acc">${upd[0]}</dd><dd class="dist">${upd[1]}</dd></div>
       </dl>
     </div>
     <div class="arow-chart">${densityPair({ prior: { x: block.x, y: density(block.x, block.prior) }, post: { x: block.x, y: density(block.x, block.updated) },
@@ -132,12 +147,12 @@ function nuisanceRows() {
       "Pooled mean = β + ⅓(0 + ⅔θ + θ)\n= β + (5/9)θ ≈ β + 0.56θ\nOnly this combination is identified",
       [`${sig(b.prior_mean)} <span>SD ${sig(b.prior_sd)}</span>`, "Normal(2, 3²)"],
       [pooled ? dec(pooled.observed_mean, 2) : "—", pooled ? `pooled average change, ${int(pooled.n)} patients` : "no Week 24 scores yet"],
-      `${sig(b.updated_mean)} <span>SD ${sig(b.updated_sd)}</span>`, b, "Pooled average ≈ β + 0.56θ") +
+      [`${sig(b.updated_mean)} <span>SD ${sig(b.updated_sd)}</span>`, approxLabel(b.x, b.updated, pairs)], b, "Pooled average ≈ β + 0.56θ") +
     row("Patient noise σ", "how much patients in the same arm differ, Week 24 change (points)",
       "Pooled var = within + between arms\n= σ² + Var(0, ⅔θ, θ)\n= σ² + (13/27 − 25/81)θ² = σ² + (14/81)θ² ≈ σ² + 0.17θ²\nθ enters as θ², so its sign is invisible",
       [`${sig(sd.prior_mean)}`, "Log-normal, median 6, 90% range about 4–9"],
       [pooled ? dec(pooled.observed_sd, 2) : "—", pooled ? `pooled SD of change, ${int(pooled.n)} patients` : "no Week 24 scores yet"],
-      `${sig(sd.updated_mean)}`, sd, "Pooled spread² ≈ σ² + 0.17θ²");
+      [`${sig(sd.updated_mean)}`, approxLabel(sd.x, sd.updated, pairs, true)], sd, "Pooled spread² ≈ σ² + 0.17θ²");
 }
 
 export function renderAssumptions() {
@@ -171,7 +186,7 @@ export function renderAssumptions() {
       <h2 class="sub-title">Treatment effect <span>θ learned together with placebo decline β and patient noise σ</span></h2>
       ${updateEquation(pc.effect.pairs)}
       ${effectRow(pc.effect.pairs)}
-      ${nuisanceRows()}
+      ${nuisanceRows(pc.effect.pairs)}
     </section>
     <div class="legend">${legendItem("Prior", { kind: "prior" })}${legendItem("Updated with data to this week", { color: C.accent })}
       ${legendItem("Prior and updated means", { kind: "stem" })}${legendItem("Observed", { kind: "dashed" })}</div>`;

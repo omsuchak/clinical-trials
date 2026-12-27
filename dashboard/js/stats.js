@@ -56,3 +56,23 @@ export function normalBelow0(p) {
   const tail = 0.3989423 * Math.exp(-z * z / 2) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
   return z > 0 ? 1 - tail : tail;
 }
+
+const erf = z => {
+  const t = 1 / (1 + 0.3275911 * Math.abs(z));
+  const v = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+  return z < 0 ? -v : v;
+};
+
+// Mean, SD and median of a grid distribution, and its largest CDF gap from a normal with the same mean and SD.
+export function normalFit(x, mass) {
+  const total = mass.reduce((a, b) => a + b, 0), m = mass.map(v => v / total);
+  const mean = m.reduce((a, v, i) => a + v * x[i], 0);
+  const sd = Math.sqrt(m.reduce((a, v, i) => a + v * (x[i] - mean) ** 2, 0));
+  let c = 0, gap = 0, median = null;
+  x.forEach((v, i) => {
+    const mid = c + m[i] / 2; c += m[i];
+    if (median === null && mid >= 0.5) median = v;
+    gap = Math.max(gap, Math.abs(mid - 0.5 * (1 + erf((v - mean) / (sd * Math.SQRT2)))));
+  });
+  return { mean, sd, median, gap };
+}
