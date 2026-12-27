@@ -3,8 +3,8 @@
 !README.md
 *.tex
 *.pdf
-!18_mathematical_methods.tex
-!18_mathematical_methods.pdf
+!mathematical_methods.tex
+!mathematical_methods.pdf
 *.aux
 *.log
 *.out
@@ -28,3 +28,6 @@ __pycache__/
 .DS_Store
 archive/
 .vercel
+
+# Slide deck and its tools
+presentation/

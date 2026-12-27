@@ -20,5 +20,12 @@
       "source": "/api/forecast/v2",
       "destination": "/api/forecast"
     }
+  ],
+  "redirects": [
+    {
+      "source": "/18_mathematical_methods.pdf",
+      "destination": "/mathematical_methods.pdf",
+      "permanent": true
+    }
   ]
 }

@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "deploy/hf_static"
-DOCS = ["18_mathematical_methods.pdf", "20_plain_language_guide.pdf", "21_forecast_tab_guide.pdf"]
+DOCS = ["mathematical_methods.pdf", "20_plain_language_guide.pdf", "21_forecast_tab_guide.pdf"]
 sys.path.insert(0, str(ROOT / "dashboard"))
 import serve  # noqa: E402  (imports only the standard library at module level)
 
@@ -33,7 +33,7 @@ def main():
     for f in available:
         shutil.copy2(ROOT / f, OUT / f)
     # The Methods tab links to the mathematical methods PDF, so the link is shown only if it is published.
-    docs = "18_mathematical_methods.pdf" in available
+    docs = "mathematical_methods.pdf" in available
     api = OUT / "api"
     api.mkdir()
     endpoints = json.loads((ROOT / "config/endpoints.json").read_text())["endpoints"]

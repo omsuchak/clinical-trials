@@ -277,7 +277,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 # Public mode (hosting): serve only the dashboard, its aggregate JSON and the method PDFs.
 PUBLIC = os.environ.get("PUBLIC") == "1"
-PUBLIC_FILES = {"/18_mathematical_methods.pdf", "/20_plain_language_guide.pdf", "/21_forecast_tab_guide.pdf"}
+PUBLIC_FILES = {"/mathematical_methods.pdf", "/20_plain_language_guide.pdf", "/21_forecast_tab_guide.pdf"}
 
 
 def public_path(path):

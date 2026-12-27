@@ -47,7 +47,7 @@ def main():
     for f in ["forecast_engine.py", "endpoint_engine.py", "final_analysis.py", "endpoint_imputation.py", "forecast_priors.py"]:
         copy(f"src/{f}")
     copy("config")
-    for f in ["18_mathematical_methods.pdf", "20_plain_language_guide.pdf", "21_forecast_tab_guide.pdf"]:
+    for f in ["mathematical_methods.pdf", "20_plain_language_guide.pdf", "21_forecast_tab_guide.pdf"]:
         copy(f)
     for f in sorted((ROOT / "derived/dashboard").glob("*.json")):
         if f.name != "forecast_week20_demo.json":

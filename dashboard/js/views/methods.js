@@ -23,7 +23,7 @@ function overview() {
   ];
   return `<div class="flow">${steps.map(([h, t], i) => `<div class="flow-step"><span>${i + 1}</span><b>${h}</b><p>${t}</p></div>`).join("")}</div>
     <p>The share of simulated trials whose final test succeeds is the <b>probability of success</b>. Endpoints are simulated separately and never combined. Recruitment stops at the enrollment target (within 2 years) or a calendar limit.</p>
-    ${D.model && D.model.docs === false ? "" : `<p class="muted">Full derivations: <a href="/18_mathematical_methods.pdf" target="_blank" rel="noopener">mathematical methods (PDF)</a>.</p>`}`;
+    ${D.model && D.model.docs === false ? "" : `<p class="muted">Full derivations: <a href="/mathematical_methods.pdf" target="_blank" rel="noopener">mathematical methods (PDF)</a>.</p>`}`;
 }
 
 function data() {
