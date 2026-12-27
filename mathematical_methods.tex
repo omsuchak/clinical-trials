@@ -31,7 +31,7 @@
 \maketitle
 
 \begin{abstract}
-We replay the completed CDISCPILOT01 Phase~2 trial of xanomeline in mild to moderate Alzheimer's disease one calendar week at a time. At each of 141 weekly cutoffs we (i)~build tables containing only the records that would have been available by that date, (ii)~update prior distributions for recruitment, retention, interim score availability and adverse events using conjugate Bayesian models, (iii)~update a prior for the treatment effect using a \emph{blinded} three-arm mixture likelihood, and (iv)~run a Monte Carlo simulation of the remainder of the trial, including latent treatment assignment, future patients, missing data and a pre-specified benchmark final analysis with multiple imputation. The outputs are the predictive probability of success, power curves across fixed true effects with and without dropout, a missing-data tipping-point grid, the distribution of the estimated treatment effect, AE forecasts and readout timing. A diagnostic compares patients who discontinued but were assessed near Week~24 with the missing-at-random prediction. This document gives the exact mathematics as implemented in the code, states the assumptions, and points out where judgment calls were made. The main text covers ADAS-Cog, the lead endpoint; the appendices give the CIBIC+ and NPI-X models, small-sample details and a register of every fixed value.
+We replay the completed CDISCPILOT01 Phase~2 trial of xanomeline in mild to moderate Alzheimer's disease one calendar week at a time. At each of 141 weekly cutoffs we (i)~build tables containing only the records that would have been available by that date, (ii)~update prior distributions for recruitment, retention, interim score availability and adverse events using conjugate Bayesian models, (iii)~update a prior for the treatment effect using a \emph{blinded} three-arm mixture likelihood, and (iv)~run a Monte Carlo simulation of the remainder of the trial, including latent treatment assignment, future patients, missing data and a pre-specified benchmark final analysis with multiple imputation. The outputs are the predictive probability of success, power curves across fixed true effects with and without dropout, a missing-data tipping-point grid, the distribution of the estimated treatment effect, AE forecasts and readout timing. A diagnostic compares patients who discontinued but were assessed near Week~24 with the missing-at-random prediction. This document gives the exact mathematics as implemented in the code, states the assumptions, and points out where judgment calls were made. The main text covers ADAS-Cog, the lead endpoint; the appendices give the CIBIC+ and NPI-X models, a small-sample correction and the key assumptions.
 \end{abstract}
 
 \tableofcontents
@@ -482,7 +482,7 @@ These are three different analyses on three different scales and should not be r
 \begin{enumerate}
 \item \textbf{Reporting lags.} The 7-day lag for assessments, and the rule that AEs become known at the next visit plus 7 days, are assumptions, since the data have no entry timestamps.
 \item \textbf{Weak identification of $\theta$.} The pooled mixture likelihood barely informs the treatment effect, so forecasts are driven by the chosen prior. This is a property of blinding, not a defect.
-\item \textbf{Fixed structural parameters.} All are listed in Appendix~\ref{sec:register}. The ones still worth revisiting are the NPI-X baseline slope (0.65 against an observed 0.81) and the CIBIC+ cutpoints. The ADAS-Cog baseline slope ($-0.1$) and low-dose fraction ($\tfrac23$) are accepted assumptions with small, documented impact. The within-arm SD and the interim path are learned from the data.
+\item \textbf{Fixed structural parameters.} Appendix~\ref{sec:register} lists the ones that matter most. Those still worth revisiting are the NPI-X baseline slope (0.65 against an observed 0.81) and the CIBIC+ cutpoints. The ADAS-Cog baseline slope ($-0.1$) and low-dose fraction ($\tfrac23$) are accepted assumptions with small, documented impact. The within-arm SD and the interim path are learned from the data.
 \item \textbf{Missingness.} This is the most important limitation.
 \begin{itemize}
 \item Apart from known exits and time already survived, the simulation generates dropout independently of outcome and arm, but an unblinded check shows completion of 69\% on placebo vs.\ about 34\% on the drug.
@@ -500,7 +500,18 @@ These are three different analyses on three different scales and should not be r
 
 %=====================================================================
 
+\clearpage
 \appendix
+\makeatletter
+\def\@seccntformat#1{\ifnum\pdfstrcmp{#1}{section}=0 Appendix~\thesection\quad\else\csname the#1\endcsname\quad\fi}
+\makeatother
+\phantomsection
+\addcontentsline{toc}{part}{Appendices}
+\begin{center}
+{\LARGE\bfseries Appendices}\\[6pt]
+{\color{black!60}Supporting detail. The main text can be read without it.}\\[10pt]
+\rule{\textwidth}{0.8pt}
+\end{center}
 %=====================================================================
 \section{CIBIC+ and NPI-X models}\label{app:endpoints}
 
@@ -561,74 +572,28 @@ The Barnard--Rubin degrees of freedom are as follows. With $\gamma=(1+1/m)B_m/T$
 The critical value $t_{0.975,\nu}$ uses a Cornish--Fisher expansion around $z_{0.975}=1.96$ (exact table values for $\nu<3$).
 
 %=====================================================================
-\section{Assumptions register}\label{sec:register}
+\section{Key assumptions}\label{sec:register}
 
-Every fixed number that affects results is listed here: where it is set, why it has that value, what the pooled data say at week~91 where that can be checked, and how much it matters. Values marked \emph{config} live in \code{config/forecast\_scenarios.json} or \code{config/prior\_presets.json}; values marked \emph{code} are constants in \code{src/forecast\_engine.py}, \code{src/endpoint\_engine.py} or \code{src/final\_analysis.py}. A value is \emph{accepted} if it is a deliberate, documented assumption whose impact is small or shown by a sensitivity analysis.
+These are the modelling choices most likely to change the results, roughly in order of impact. Data checks refer to week~91.
 
-{\small\setlength{\tabcolsep}{4pt}\raggedright
-\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.20\textwidth}>{\raggedright\arraybackslash}p{0.15\textwidth}>{\raggedright\arraybackslash}p{0.25\textwidth}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.14\textwidth}@{}}
+\begin{center}\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.19\textwidth}>{\raggedright\arraybackslash}p{0.23\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{0.25\textwidth}@{}}
 \toprule
-Quantity & Value & Basis & Data check (week 91) & Impact \\
+Assumption & Choice & Reason & Effect on results \\
 \midrule
-\endfirsthead
-\toprule
-Quantity & Value & Basis & Data check (week 91) & Impact \\
-\midrule
-\endhead
+Effect prior & Skeptical, neutral and optimistic & Illustrative; blinded data barely update it & \textbf{Large}: predictive success ranges from 16\% to 51\% \\
+Missing scores & Missing at random & Standard primary assumption & \textbf{Large}: see the tipping-point grid \\
+Dropout by arm & Same in every arm & Cannot be learned while blinded & \textbf{Large}: power may be overstated \\
+Low-dose effect & $\tfrac23$ of the high-dose effect & Cannot be learned while blinded & Small: updated effect between $-0.54$ and $-0.94$ \\
+Patient variability & Log-normal prior, median 6 & Weak prior, updated by the data to 5.2 & Small: updated effect between $-0.84$ and $-1.04$ \\
+Baseline slope & $-0.1$ per point & Mild adjustment for starting severity; pooled data suggest $-0.06\pm0.05$ & Small: the final test estimates its own slope \\
+Side-effect risk & Constant over 26 weeks & Simplest model for first events & Side-effect forecast only \\
+Reporting delay & 7 days after a visit & The data have no entry dates & Timing only \\
 \bottomrule
-\endfoot
-\multicolumn{5}{@{}l}{\textbf{Design and definitions}}\\
-Allocation & 1:1:1 (config) & Trial design & Randomised 86 / 84 / 84 & Exact \\
-Enrollment target & 300 (config, editable) & Planned enrollment in the trial summary & -- & Design input \\
-Analysis visit & Week 24, visit 12 & Protocol & -- & Definition \\
-Maturity & 182 days (config) & 168 days to Week 24 plus visit window & -- & Definition \\
-Readout lag & 175 days (config) & 168 days plus 7-day reporting lag & -- & Timing only \\
-Reporting lags & 7 days (assessments); AEs at next visit + 7 days; 0 (entry) (code) & No data-entry dates; AEs collected at visits (SDRG) & -- & Timing only \\
-AE follow-up window & 26 weeks (code) & Treatment period & -- & Definition \\
-Recruitment caps & 104 weeks (code); 26 weeks (config, editable) & Two-year cap for the enrollment-target rule; default calendar limit & -- & Design input \\
-Success rule & High vs.\ placebo, two-sided 5\% & Simulator benchmark; differs from the protocol's co-primary analysis & -- & Definition \\
-Imputations, draws & $m=100$; 500 saved, 1{,}000 live & Computational & MC SE reported & Precision only \\
-\midrule
-\multicolumn{5}{@{}l}{\textbf{Operational priors (all updated by conjugacy)}}\\
-Recruitment rate & Gamma(2, 1) (config) & Vague; ``2 patients in 1 week'' & Updated 2.67 / week & Small after a few weeks \\
-Week 24 completion & Beta(1, 1) (config) & Vague & Updated 0.44 & Small after week ~35 \\
-Interim availability & Beta(1, 1) (config) & Vague & 0.73 (Week 8), 0.56 (Week 16) & Negligible (tested 5--97\%) \\
-First-AE hazard & Gamma(1, 10) (config) & Vague; set after seeing the data & Updated 0.166 / pt-week & Small \\
-NPI-X structural zero & Beta(1, 4) (config) & Vague & Updated with baseline zeros & Small \\
-\midrule
-\multicolumn{5}{@{}l}{\textbf{ADAS-Cog model}}\\
-Effect priors & Skeptical / neutral / optimistic (config, editable) & Illustrative scenarios, not estimates & Barely updated (blinding) & \textbf{Largest}; shown as alternatives \\
-Low-dose fraction $\phi$ & 2/3 (config) & Assumption; cannot be checked while blinded & -- & Update moves $-0.54$ to $-0.94$ over $\phi\in[0,1]$ \\
-Placebo change $\beta$ & $\N(2,3^2)$ (config) & Weakly informative & Learned 2.18 (SD 1.47) & Small; cancels in final test \\
-Within-arm SD $\sigma$ & Log-normal, median 6, log-SD 0.25, 24 values on $[3.5,10]$ (config) & Weak prior & Learned 5.18 & Robust: alternative priors move $\theta$ by $\le 0.4$ \\
-Baseline slope $\kappa$ & $-0.1$, reference $\bar B=24$ (config) & \textbf{Accepted assumption}: mild adjustment of change for starting severity & Pooled slope $-0.057\pm0.048$; mean baseline 23.7 & Small; the final ANCOVA estimates its own slope \\
-Grids & $\theta$: 241 on $[-18,18]$; $\beta$: 57 on $[-12,16]$ (code) & Numerical quadrature & Edge mass is checked & None if prior inside grid \\
-New-patient baselines & Bayesian bootstrap, plus $\N(24,8^2)$ with weight 5 (config) & Reference used only early & Observed SD 12.3 & Small after the first weeks \\
-Missing baseline & Filled with 24 (code) & Reference value & 2 of 244 patients & Negligible \\
-Interim path & $f_v$, $s_v$ estimated weekly; defaults $\tfrac13$, $\tfrac23$, SD 3 until 10 patients (config) & Least squares on observed pairs & $f=0.43, 0.50$; $s=3.5, 5.1$ & Modest \\
-Score bounds & $[0,70]$ (code) & Scale range & -- & Negligible \\
-Power plug-ins & $\beta=2$, baselines $\N(24,8^2)$; $\sigma$, completion and interim rates at posterior means (code) & Power is a fixed-effect ``what if'' & Observed baseline SD 12.3 & Power only, small \\
-\midrule
-\multicolumn{5}{@{}l}{\textbf{CIBIC+ model}}\\
-Cutpoints & Equally spaced, $-2.5$ to $2.5$ (code) & Assumption & Ratings $1$--$7$: 0, 1, 11, 36, 27, 3, 0 & Unchecked; scale grid absorbs some \\
-Scale grid & 0.35, 0.5, 0.8, 1.2; weights 0.2/0.3/0.3/0.2 (code) & Weak prior & Learned jointly & Small \\
-Intercept prior & $\N(0,1)$ (code) & Weak & -- & Small \\
-Missing ratings & Categorical MI by arm and latest interim group; Dirichlet(+0.5); fallback below 3 (config) & Uses recorded history & 186 / 146 interim ratings in source & MAR; fails under unrecorded worsening \\
-\midrule
-\multicolumn{5}{@{}l}{\textbf{NPI-X model}}\\
-Baseline slope & 0.65 on $\log(1+\text{score})$ (code) & Assumption & Pooled slope 0.81 & To revisit (next steps) \\
-Intercept prior & $\N(\bar u^B_t, 1)$ (code) & Centred on observed log baselines & 1.77 & Small \\
-Scale grid & 0.4, 0.6, 0.9, 1.2; weights 0.2/0.3/0.3/0.2 (code) & Weak prior & Learned jointly & Small \\
-Interim path & Estimated weekly; defaults $\tfrac13$, $\tfrac23$, SD 2 (config) & Least squares on observed pairs & $f=0.26, 0.17$; $s=7.5, 9.6$ & Small; interims weakly informative \\
-Missing baseline; power intercept & 5.0; 1.7 (code) & Reference values & 2 patients; mean 1.77 & Negligible \\
-\midrule
-\multicolumn{5}{@{}l}{\textbf{Safety and missingness}}\\
-AE hazard form & Constant, pooled across arms (code) & Simplest model for first-event counts & -- & Shapes AE forecast; no causal claim \\
-Missing at random & Imputation assumption & Standard primary assumption & Retrieved dropouts $+2.1$ points worse than predicted & \textbf{Large}; tipping grid reported \\
-Dropout by arm & Equal in simulation & Not estimable while blinded & Unblinded check: 69\% vs.\ about 34\% & \textbf{Large}; documented limitation \\
-Known early exits & No simulated Week 24 score or later visits & Exits known by the cutoff & -- & Small to moderate \\
-Death & Treated as a missing score & Exploratory estimand & -- & Unknown; noted limitation \\
-\end{longtable}
-}
+\end{tabularx}
+\end{center}
+
+Other settings are stated where they are used. Their values are in the repository, in the \code{config} folder or the model code.
 
 \end{document}
