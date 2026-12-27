@@ -4,7 +4,7 @@ import { OP_PRIORS, opKeysFor, toEngine, effectPresetOf } from "../scenario.js";
 import { DIST } from "../stats.js";
 import { esc, int, dec, pct, range, isNum, longDate, monthYear } from "../fmt.js";
 import { lineChart, histogram, bandChart, convergenceChart, splitHistogram, powerCurveChart, C } from "../charts.js";
-import { kpi, panel, info } from "./ui.js";
+import { kpi, panel, info, legendItem } from "./ui.js";
 import { scenarioBar, SHORT } from "./scenariobar.js";
 
 const CONTRAST = {
@@ -31,7 +31,7 @@ function successHistory(ep) {
   }));
   if (!series.some(s => s.values.some(isNum))) return `<p class="empty">${staticLoading(ep.id) ? "Loading saved weekly forecasts…" : "Saved weekly forecasts for the current model are not available yet."}</p>`;
   return lineChart({ series, labels: weeks.map(w => monthYear(w.cutoff_date)), yMin: 0, yMax: 1, yFmt: v => pct(v), height: 190 }) +
-    `<div class="legend">${presets.map(p => `<span class="key" style="--c:${PRESET_COLORS[p]}"></span>${p[0].toUpperCase() + p.slice(1)}`).join(" ")}<span class="muted">Saved weekly forecasts: default priors, 300 patients</span></div>`;
+    `<div class="legend">${presets.map(p => legendItem(p[0].toUpperCase() + p.slice(1), { color: PRESET_COLORS[p] })).join("")}<span class="muted">Saved weekly forecasts: default priors, 300 patients</span></div>`;
 }
 
 const INTERIM_PRIORS = {
@@ -85,7 +85,8 @@ function powerPanel(ep, s) {
     : "";
   const body = powerCurveChart({ labels, lines: [{ values: c.complete, color: C.accentSoft, dash: "5 4" }, { values: c.projected, color: C.accent }],
       marker: mi >= 0 ? mi : null, markerLabel: "clinically meaningful (3 pts)" }) +
-    `<div class="legend"><span class="key" style="--c:${C.accent}"></span>With expected dropout (${pct(c.completion)} complete Week 24) <span class="key dashed" style="--c:${C.accentSoft}"></span>No dropout <span class="muted">${esc(EFFECT_AXIS[ep.id])}</span></div>
+    `<div class="legend">${legendItem(`With expected dropout (${pct(c.completion)} complete Week 24)`, { color: C.accent })}
+      ${legendItem("No dropout", { color: C.accentSoft, kind: "dashed" })}<span class="muted">${esc(EFFECT_AXIS[ep.id])}</span></div>
     <p class="note">${line}80% power is reached at ${fmt(d.projected)} (${fmt(d.complete)} without dropout).</p>
     <p class="note muted">${int(D.powerCurves.metadata.draws_per_point)} simulated ${int(D.powerCurves.metadata.target)}-patient trials per effect, with dropout and noise learned by ${row.computed_at && row.computed_at !== row.cutoff_date ? longDate(row.computed_at) + " (curves are refreshed every four weeks)" : "this week"}. The effect prior is not used.${s.target !== D.powerCurves.metadata.target ? ` Your scenario has ${int(s.target)} patients; this curve does not.` : ""}</p>`;
   return panel("What this trial can detect", body, { tip: "Chance the final analysis succeeds if the true effect is exactly this size. Success probability averages this over the effect prior." });
@@ -174,7 +175,7 @@ function simulationPanels(trace, ct, running) {
       `<p class="note">${n ? `${int(wins)} of ${int(n)} trials succeeded so far: <b>${pct(p, 1)}</b> ±${(se * 100).toFixed(1)} pts. ` : ""}Band: ±2 Monte Carlo errors.</p>`,
       { tip: "Running share of successful trials. Each draws an effect from the updated distribution, then plays out the rest of the trial." })}
     ${panel("What each simulated trial estimated", splitHistogram({ values: t.d, flags: t.s, xFmt: ct.fmt }) +
-      `<div class="legend"><span class="key" style="--c:${C.accent}"></span>Trial succeeded <span class="key" style="--c:${C.prior}"></span>Did not</div><p class="note">${esc(ct.label)}.</p>`,
+      `<div class="legend">${legendItem("Trial succeeded", { color: C.accent })}${legendItem("Did not", { color: C.prior })}</div><p class="note">${esc(ct.label)}.</p>`,
       { tip: "Final estimate in each simulated trial, coloured by success." })}
   </div>`;
 }
