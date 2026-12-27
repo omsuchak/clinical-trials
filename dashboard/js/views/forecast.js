@@ -4,7 +4,7 @@ import { OP_PRIORS, opKeysFor, toEngine, effectPresetOf } from "../scenario.js";
 import { DIST } from "../stats.js";
 import { esc, int, dec, pct, range, isNum, longDate, monthYear } from "../fmt.js";
 import { lineChart, histogram, bandChart, convergenceChart, splitHistogram, powerCurveChart, C } from "../charts.js";
-import { kpi, panel, info } from "./ui.js";
+import { kpi, panel, info, legendItem } from "./ui.js";
 import { scenarioBar, SHORT } from "./scenariobar.js";
 
 const CONTRAST = {
@@ -31,7 +31,7 @@ function successHistory(ep) {
   }));
   if (!series.some(s => s.values.some(isNum))) return `<p class="empty">${staticLoading(ep.id) ? "Loading saved weekly forecasts…" : "Saved weekly forecasts for the current model are not available yet."}</p>`;
   return lineChart({ series, labels: weeks.map(w => monthYear(w.cutoff_date)), yMin: 0, yMax: 1, yFmt: v => pct(v), height: 190 }) +
-    `<div class="legend">${presets.map(p => `<span class="key" style="--c:${PRESET_COLORS[p]}"></span>${p[0].toUpperCase() + p.slice(1)}`).join(" ")}<span class="muted">Saved weekly forecasts using the default prior definitions, default operational priors and 300 patients</span></div>`;
+    `<div class="legend">${presets.map(p => legendItem(p[0].toUpperCase() + p.slice(1), { color: PRESET_COLORS[p] })).join("")}<span class="muted">Saved weekly forecasts using the default prior definitions, default operational priors and 300 patients</span></div>`;
 }
 
 const INTERIM_PRIORS = {
@@ -86,7 +86,8 @@ function powerPanel(ep, s) {
     : `The trial reaches 80% power at a benefit of <b>${fmt(d.projected)}</b> with the dropout we now expect, versus <b>${fmt(d.complete)}</b> with no dropout.`;
   const body = powerCurveChart({ labels, lines: [{ values: c.complete, color: C.accentSoft, dash: "5 4" }, { values: c.projected, color: C.accent }],
       marker: mi >= 0 ? mi : null, markerLabel: "clinically meaningful (3 pts)" }) +
-    `<div class="legend"><span class="key" style="--c:${C.accent}"></span>With expected dropout (${pct(c.completion)} complete Week 24) <span class="key dashed" style="--c:${C.accentSoft}"></span>No dropout <span class="muted">${esc(EFFECT_AXIS[ep.id])}</span></div>
+    `<div class="legend">${legendItem(`With expected dropout (${pct(c.completion)} complete Week 24)`, { color: C.accent })}
+      ${legendItem("No dropout", { color: C.accentSoft, kind: "dashed" })}<span class="muted">${esc(EFFECT_AXIS[ep.id])}</span></div>
     <p class="note">${line} 80% power is reached at ${fmt(d.projected)} (${fmt(d.complete)} without dropout).</p>
     <p class="note muted">A fresh ${int(D.powerCurves.metadata.target)}-patient trial simulated ${int(D.powerCurves.metadata.draws_per_point)} times at each fixed true effect, using the dropout and noise learned by ${row.computed_at && row.computed_at !== row.cutoff_date ? longDate(row.computed_at) + " (curves are refreshed every four weeks)" : "this week"}. It does not use the effect prior: the success probability above is this curve averaged over the prior.${s.target !== D.powerCurves.metadata.target ? ` Your scenario uses ${int(s.target)} patients; the curve is for the default design.` : ""}</p>`;
   return panel("What this trial can detect", body, { tip: "Power: the chance the final analysis succeeds if the true effect were exactly this size. Unlike the success probability, it does not depend on what you believe about the drug." });
@@ -175,7 +176,7 @@ function simulationPanels(trace, ct, running) {
       `<p class="note">${n ? `${int(wins)} of ${int(n)} trials succeeded so far: <b>${pct(p, 1)}</b> ±${(se * 100).toFixed(1)} pts. ` : ""}The band is ±2 Monte Carlo errors and narrows as more trials are simulated.</p>`,
       { tip: "Each simulated trial draws an effect from the updated distribution, simulates the rest of the trial and runs the final analysis. The line is the running share of trials that succeeded." })}
     ${panel("What each simulated trial estimated", splitHistogram({ values: t.d, flags: t.s, xFmt: ct.fmt }) +
-      `<div class="legend"><span class="key" style="--c:${C.accent}"></span>Trial succeeded <span class="key" style="--c:${C.prior}"></span>Did not</div><p class="note">${esc(ct.label)}. Successes cluster where the estimate is clearly below zero.</p>`,
+      `<div class="legend">${legendItem("Trial succeeded", { color: C.accent })}${legendItem("Did not", { color: C.prior })}</div><p class="note">${esc(ct.label)}. Successes cluster where the estimate is clearly below zero.</p>`,
       { tip: "The final analysis's high dose minus placebo estimate in each simulated trial, coloured by whether that trial met the success rule." })}
   </div>`;
 }

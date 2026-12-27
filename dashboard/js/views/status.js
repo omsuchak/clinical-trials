@@ -2,7 +2,7 @@ import { D, at } from "../data.js";
 import { state } from "../state.js";
 import { int, pct, monthYear, isNum } from "../fmt.js";
 import { lineChart, meanChart, bars, miniBars, C } from "../charts.js";
-import { kpi, panel, hoverKpi } from "./ui.js";
+import { kpi, panel, legendItem, hoverKpi } from "./ui.js";
 
 const ADAS_VISITS = ["BASELINE", "WEEK 8", "WEEK 16", "WEEK 24"];
 const NOT_EXITS = new Set(["COMPLETED", "FINAL LAB VISIT", "FINAL RETRIEVAL VISIT", "SCREEN FAILURE"]);
@@ -41,7 +41,7 @@ function operations(weeks, i) {
         { values: weeks.slice(0, i + 1).map(x => x.cumulative_treatment_entries), color: C.accent, width: 2.5, endDot: true },
       ],
       refs: [{ y: target, label: `Target ${target}` }], aria: "Cumulative enrollment",
-    }) + `<div class="legend"><span class="key" style="--c:${C.accent}"></span>Enrolled <span class="key" style="--c:${C.accentSoft}"></span>Screened</div>`)}
+    }) + `<div class="legend">${legendItem("Enrolled", { color: C.accent })}${legendItem("Screened", { color: C.accentSoft })}</div>`)}
     ${panel("Data received", `<div class="stat-row"><div><b>${int(w.visits_received_rows)}</b><span>visit records</span></div><div><b>${int((w.adas_totals_by_visit || []).reduce((s, r) => s + r.n, 0))}</b><span>ADAS-Cog scores</span></div><div><b>${int(w.ae_observed_rows)}</b><span>AE records</span></div></div>
       <p class="note">A record counts once it is assumed available: 7 days after its visit. AEs were collected at visits, so an AE counts from the next visit after it started, plus 7 days.</p>`)}
   </section>`;

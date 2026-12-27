@@ -2,9 +2,9 @@ import { D, at } from "../data.js";
 import { state, cutoff, currentEndpoint, currentResult } from "../state.js";
 import { esc, int, dec, pct, range, isNum } from "../fmt.js";
 import { DIST, curve, span } from "../stats.js";
-import { densityPair } from "../charts.js";
+import { densityPair, C } from "../charts.js";
 import { scenarioBar, SHORT } from "./scenariobar.js";
-import { info } from "./ui.js";
+import { info, legendItem } from "./ui.js";
 
 const VERDICT = {
   ok: ["In line with prior", "v-ok"],
@@ -173,5 +173,6 @@ export function renderAssumptions() {
       ${effectRow(pc.effect.pairs)}
       ${nuisanceRows()}
     </section>
-    <div class="legend"><span class="key prior"></span>Prior <span class="key" style="--c:#2563eb"></span>Updated with data to this week <span class="key stem"></span>Prior and updated means <span class="key dashed"></span>Observed</div>`;
+    <div class="legend">${legendItem("Prior", { kind: "prior" })}${legendItem("Updated with data to this week", { color: C.accent })}
+      ${legendItem("Prior and updated means", { kind: "stem" })}${legendItem("Observed", { kind: "dashed" })}</div>`;
 }
