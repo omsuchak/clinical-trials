@@ -11,11 +11,11 @@ import { renderBuilder } from "./views/builder.js";
 
 const $ = s => document.querySelector(s);
 const VIEWS = {
-  status: { render: renderStatus, title: "Trial status", sub: "What has been observed by this week" },
-  assumptions: { render: renderAssumptions, title: "Priors vs. data", sub: "How the data received so far compare with our assumptions" },
-  forecast: { render: renderForecast, title: "Forecast", sub: "Monte Carlo simulation of the rest of the trial from this week" },
-  compare: { render: renderCompare, title: "Compare scenarios", sub: "Saved scenarios, run side by side at the selected week" },
-  methods: { render: renderMethods, title: "Methods", sub: "How the simulator works, in brief" },
+  status: { render: renderStatus, title: "Trial status", sub: "Observed by this week" },
+  assumptions: { render: renderAssumptions, title: "Priors vs. data", sub: "Assumptions against data so far" },
+  forecast: { render: renderForecast, title: "Forecast", sub: "Simulating the rest of the trial" },
+  compare: { render: renderCompare, title: "Compare scenarios", sub: "Saved scenarios at the selected week" },
+  methods: { render: renderMethods, title: "Methods", sub: "How the simulator works" },
 };
 state.runStarted = {};
 let ready = false, timer = null, ticker = null;

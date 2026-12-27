@@ -11,13 +11,13 @@ const priorText = (k, p) => !p ? "—" : OP_PRIORS[k].family === "beta" ? `mean 
 
 function kind(list) {
   const eps = new Set(list.map(s => s.endpoint_id));
-  if (eps.size > 1) return ["Different endpoints", "Each endpoint uses its own analysis and units. Read the columns side by side; do not rank them as one score."];
+  if (eps.size > 1) return ["Different endpoints", "Units and analyses differ, so don't rank across columns."];
   const same = f => new Set(list.map(f)).size === 1;
   const design = same(s => `${s.target}|${s.calendar_horizon_weeks}`), seed = same(s => `${s.seed}|${s.draws}`), priors = same(s => JSON.stringify(s.priors));
-  if (design && seed && !priors) return ["Prior sensitivity", "Endpoint, design and seed are held fixed while priors change."];
-  if (priors && seed && !design) return ["Design comparison", "Endpoint, priors and seed are held fixed while the target or calendar limit changes."];
-  if (!seed) return ["Mixed comparison", "Seeds or simulation sizes differ, so part of each difference is Monte Carlo noise."];
-  return ["Mixed comparison", "More than one kind of setting changes, so differences cannot be attributed to a single change."];
+  if (design && seed && !priors) return ["Prior sensitivity", "Only the priors change."];
+  if (priors && seed && !design) return ["Design comparison", "Only the target or calendar limit changes."];
+  if (!seed) return ["Mixed comparison", "Seeds or sizes differ, so some differences are Monte Carlo noise."];
+  return ["Mixed comparison", "Several settings change, so differences have no single cause."];
 }
 
 function table(list, cut) {
@@ -76,7 +76,7 @@ export function renderCompare() {
       <td class="row-actions"><button class="link" data-act="open-saved" data-id="${s.id}">Open</button><button class="link danger" data-act="delete-saved" data-id="${s.id}">Delete</button></td></tr>`;
   }).join("");
   const ready = selected.filter(s => !staleReason(s, cut, D.model));
-  return head + `<section class="panel"><header><h3>Saved scenarios${info("Comparisons run every selected scenario at the week chosen on the timeline. Results are marked stale when the scenario's settings, the model version or the model's inputs change.")}</h3>
+  return head + `<section class="panel"><header><h3>Saved scenarios${info("Scenarios run at the timeline week and go stale if their settings or the model change.")}</h3>
       <span class="aside">${selected.length} selected</span></header>
     <table class="cmp saved"><tbody>${rows}</tbody></table>
     <div class="cmp-run">${needRun.length ? `<button class="primary" data-act="run-selected" ${running ? "disabled" : ""}>${running ? "Running…" : `Run ${needRun.length} for ${esc(longDate(cut))}`}</button>` : ""}

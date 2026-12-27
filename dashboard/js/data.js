@@ -93,7 +93,7 @@ export const traces = new Map();
 
 // True on static hosting, where only the saved weekly forecasts are available.
 export const isStatic = () => !!(D.model && D.model.static);
-export const STATIC_NOTE = "Live runs need the Python server. This hosted version shows the saved weekly forecasts for the three default priors; run the app locally (python3 dashboard/serve.py) for custom runs.";
+export const STATIC_NOTE = "Hosted version: default priors only. For custom runs, use python3 dashboard/serve.py.";
 
 export function runLive(s, cutoff, { stream = false, onDraw = null } = {}) {
   const key = runKey(s, cutoff);

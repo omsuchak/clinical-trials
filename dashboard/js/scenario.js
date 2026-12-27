@@ -8,9 +8,9 @@ export const STORE_KEY = "trialmonitor.scenarios";
 export const OP_PRIORS = {
   arrival:   { label: "Recruitment rate", family: "gamma", unit: "patients per week", max: 20, step: 0.1 },
   completion:{ label: "Week 24 completion", family: "beta", unit: "probability of a Week 24 score" },
-  ae_risk:   { label: "First AE hazard", family: "gamma", unit: "first AEs per patient-week", max: 2, step: 0.01 },
+  ae_risk:   { label: "AE rate", family: "gamma", unit: "first AEs per patient-week", max: 2, step: 0.01 },
   npi_zero:  { label: "Exact-zero NPI-X score", family: "beta", unit: "probability a visit's nine items sum to zero", endpoints: ["npi_x_9"],
-               note: "A zero means the nine recorded items sum to zero at that visit. It does not mean the patient will always have no symptoms." },
+               note: "Zero at one visit does not mean no symptoms ever." },
 };
 export const opKeysFor = endpointId => Object.keys(OP_PRIORS).filter(k => !OP_PRIORS[k].endpoints || OP_PRIORS[k].endpoints.includes(endpointId));
 

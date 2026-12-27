@@ -76,7 +76,7 @@ function effectRow(pairs) {
 function updateEquation(pairs) {
   const ep = currentEndpoint(), p = state.scenario.priors.effect;
   if (ep.id !== "adas_cog_11") {
-    return `<div class="equation"><div class="eq-note">${esc(ep.name)} uses the same idea with its own model: the posterior is prior × a three-arm mixture likelihood, evaluated on a grid.</div></div>`;
+    return `<div class="equation"><div class="eq-note">${esc(ep.name)}: same idea, prior × three-arm mixture likelihood, on a grid.</div></div>`;
   }
   const term = (math, label, tip = "") => `<span class="eq-term"><span class="eq-math">${math}</span><span class="eq-label">${label}${tip ? info(tip) : ""}</span></span>`;
   return `<div class="equation">
@@ -95,7 +95,7 @@ function updateEquation(pairs) {
       ${term(`∏<sub>i</sub> [ N(z<sub>i</sub>; β, σ²) + N(z<sub>i</sub>; β + <b>⅔θ</b>, σ²) + N(z<sub>i</sub>; β + <b>θ</b>, σ²) ]`, "likelihood: placebo + low dose + high dose",
         "Arm means: placebo β, low β + ⅔θ, high β + θ\n⅔: assumed low-dose share of the effect\nEach arm ⅓ (1:1:1); the constant ⅓ cancels\nSame observed zᵢ in all three terms")}
     </div>
-    <div class="eq-note">i runs over the ${int(pairs)} patients with a Week 24 score by this week; z<sub>i</sub> is each one's baseline-adjusted change. Evaluated on a grid of (θ, β, σ) and normalised to sum to 1; each curve below is that posterior marginalised over the other two.${pairs ? "" : " With no Week 24 scores yet, the likelihood is 1 and every curve equals its prior."}</div>
+    <div class="eq-note">i: the ${int(pairs)} patients with a Week 24 score; z<sub>i</sub>: baseline-adjusted change. Computed on a (θ, β, σ) grid; each curve below is one parameter's marginal.${pairs ? "" : " No scores yet, so every curve equals its prior."}</div>
   </div>`;
 }
 
@@ -158,7 +158,7 @@ export function renderAssumptions() {
   ].filter(Boolean);
   const off = rows.filter(x => x.k === "off").length, seen = rows.filter(x => x.k !== "none").length;
   const summary = !seen ? "No data yet to compare with the priors."
-    : off ? `${off} of ${seen} operational assumptions ${off === 1 ? "is" : "are"} outside the prior's expected range. The forecast uses the updated values.`
+    : off ? `${off} of ${seen} operational assumptions ${off === 1 ? "is" : "are"} outside the prior's range. The forecast uses updated values.`
     : `All ${seen} operational assumptions are in line with their priors.`;
   return `${scenarioBar()}
     <div class="jump"><button data-act="jump" data-id="operational">Operational</button><button data-act="jump" data-id="treatment">Treatment effect</button></div>

@@ -43,7 +43,7 @@ function operations(weeks, i) {
       refs: [{ y: target, label: `Target ${target}` }], aria: "Cumulative enrollment",
     }) + `<div class="legend">${legendItem("Enrolled", { color: C.accent })}${legendItem("Screened", { color: C.accentSoft })}</div>`)}
     ${panel("Data received", `<div class="stat-row"><div><b>${int(w.visits_received_rows)}</b><span>visit records</span></div><div><b>${int((w.adas_totals_by_visit || []).reduce((s, r) => s + r.n, 0))}</b><span>ADAS-Cog scores</span></div><div><b>${int(w.ae_observed_rows)}</b><span>AE records</span></div></div>
-      <p class="note">A record counts once it is assumed available: 7 days after its visit. AEs were collected at visits, so an AE counts from the next visit after it started, plus 7 days.</p>`)}
+      <p class="note">Records count 7 days after their visit. AEs count 7 days after the first visit following onset.</p>`)}
   </section>`;
 }
 
@@ -74,7 +74,7 @@ function patients(weeks, i) {
     </div>
     <div class="grid-2">
       ${panel("Cognition (ADAS-Cog)", adas.length ? meanChart({ points: adas }) : `<p class="empty">No scores yet</p>`,
-        { tip: "Mean total score with 95% confidence interval at scheduled visits, pooled across arms. Higher is worse. Different patients contribute at each visit, so this is not a within-patient trajectory." })}
+        { tip: "Mean score with 95% CI, all arms pooled. Higher is worse. Patients differ by visit, so this is not a trajectory." })}
       ${panel("Baseline profile", b.n ? `<h4 class="mini">Sex</h4>${bars([{ label: "Female", value: female }, { label: "Male", value: 1 - female }], { fmt: share })}<h4 class="mini">Race</h4>${bars(race, { fmt: share })}` : `<p class="empty">No patients enrolled yet</p>`, { aside: b.n ? `${int(b.n)} patients` : "" })}
     </div>
     ${panel("Early discontinuations", bars(exits), { tip: "Disposition events by reason. A patient can have more than one event." })}
@@ -96,8 +96,8 @@ function retrievedPanel() {
     return `<tr><td>${name} <span class="muted">${unit}</span></td><td>${int(r.n_retrieved)}</td><td>${id === "cibic_plus" ? r.observed_mean.toFixed(k) : f(r.observed_mean, k)}</td><td>${id === "cibic_plus" ? r.predicted_mean.toFixed(k) : f(r.predicted_mean, k)}</td><td><b>${f(r.difference_mean, k)}</b> <span class="muted">(${f(lo, k)} to ${f(hi, k)}) · ${verdict}</span></td></tr>`;
   }).join("");
   return panel("Dropouts who came back for a final assessment", `<table class="cmp"><thead><tr><th>Endpoint</th><th>Patients</th><th>Actual</th><th>Predicted if missing at random</th><th>Difference (95% CI)</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="note">Patients who stopped early were asked back for a "retrieval" visit around Week 24. Their real scores test the key missing-data assumption: the prediction uses completers with the same baseline and earlier visits, pooled across arms. Higher is worse on all three scales. The forecasts still treat these patients as missing.</p>`,
-    { tip: "Prediction: regression on completers of the change from baseline, using baseline and recorded Week 8/16 changes (CIBIC+: completer mean by latest interim rating group). Pooled; no treatment labels are used." });
+    <p class="note">Some early leavers returned around Week 24, which tests the missing-data assumption. Higher is worse. Forecasts still treat them as missing.</p>`,
+    { tip: "Predicted from completers with similar baseline and Week 8/16 results, all arms pooled." });
 }
 
 export function renderStatus() {
