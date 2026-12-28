@@ -31,7 +31,7 @@
 \maketitle
 
 \begin{abstract}
-We replay the completed CDISCPILOT01 Phase~2 trial of xanomeline in mild to moderate Alzheimer's disease one calendar week at a time. At each of 141 weekly cutoffs we (i)~build tables containing only the records that would have been available by that date, (ii)~update prior distributions for recruitment, retention, interim score availability and adverse events using conjugate Bayesian models, (iii)~update a prior for the treatment effect using a \emph{blinded} three-arm mixture likelihood, and (iv)~run a Monte Carlo simulation of the remainder of the trial, including latent treatment assignment, future patients, missing data and a pre-specified benchmark final analysis with multiple imputation. The outputs are the predictive probability of success, power curves across fixed true effects with and without dropout, a missing-data tipping-point grid, the distribution of the estimated treatment effect, AE forecasts and readout timing. A diagnostic compares patients who discontinued but were assessed near Week~24 with the missing-at-random prediction. This document gives the exact mathematics as implemented in the code, states the assumptions, and points out where judgment calls were made. The main text covers ADAS-Cog, the lead endpoint; the appendices give the CIBIC+ and NPI-X models, a small-sample correction and the key assumptions.
+We replay the completed CDISCPILOT01 Phase~2 trial of xanomeline in mild to moderate Alzheimer's disease one calendar week at a time. At each of 141 weekly cutoffs we (i)~build tables containing only the records that would have been available by that date, (ii)~update prior distributions for recruitment, retention, interim score availability and adverse events using conjugate Bayesian models, (iii)~update a prior for the treatment effect using a \emph{blinded} three-arm mixture likelihood, and (iv)~run a Monte Carlo simulation of the remainder of the trial, including latent treatment assignment, future patients, missing data and a pre-specified benchmark final analysis with multiple imputation. The outputs are the predictive probability of success, power curves across fixed true effects with and without dropout, a missing-data tipping-point grid, the distribution of the estimated treatment effect, AE forecasts and readout timing. A diagnostic compares patients who discontinued but were assessed near Week~24 with the missing-at-random prediction. This document gives the exact mathematics as implemented in the code, states the assumptions, and points out where judgment calls were made. The main text covers ADAS-Cog, the lead endpoint; the appendices give the CIBIC+ and NPI-X models, a small-sample correction, the key assumptions and related work.
 \end{abstract}
 
 \tableofcontents
@@ -594,5 +594,37 @@ Reporting delay & 7 days after a visit & The data have no entry dates & Timing o
 \end{center}
 
 Other settings are stated where they are used. Their values are in the repository, in the \code{config} folder or the model code.
+
+\section{Related work}\label{app:related}
+
+This comparison was made after most of the model was built, so it checks the choices rather than motivates them.
+
+\textbf{Blinded data and the treatment effect.} Friede and Kieser~[1] found that maximum likelihood estimation from blinded data gives unreasonable results because of bias and high variability, and Miller et al.~[2] concluded that no reliable inference about the treatment difference is possible at typical sample sizes. This agrees with the weak identification in Section~\ref{sec:effect}.
+
+\textbf{Predictive probability.} The probability of success used here is a Bayesian predictive probability, an established tool for interim monitoring~[3].
+
+\textbf{Recruitment.} The Gamma--Poisson model is a single-rate version of the multicentre model of Anisimov and Fedorov~[4], which gives each centre its own rate.
+
+\textbf{Effect size.} The 3-point reference on the power curve is consistent with Schrag et al.~[5], who suggest 3 points of decline as a clinically relevant change on ADAS-Cog in early disease.
+
+\textbf{Main gaps.} The priors are illustrative, although earlier evidence exists: in a trial of oral xanomeline, 52\% of high-dose patients stopped treatment because of adverse events~[6]. Reference-based imputation~[7] is not implemented. The model also centres on the Week~24 score rather than each patient's full trajectory, unlike recent longitudinal models for Alzheimer's trials~[8].
+
+{\small\setlength{\parskip}{3pt}\raggedright
+[1] Friede T, Kieser M. On the inappropriateness of an EM algorithm based procedure for blinded sample size re-estimation. \emph{Statistics in Medicine} 2002; 21: 165--176.
+
+[2] Miller F, Friede T, Kieser M. Blinded assessment of treatment effects utilizing information about the randomization block length. \emph{Statistics in Medicine} 2009; 28: 1690--1706.
+
+[3] Saville BR, Connor JT, Ayers GD, Alvarez J. The utility of Bayesian predictive probabilities for interim monitoring of clinical trials. \emph{Clinical Trials} 2014; 11: 485--493.
+
+[4] Anisimov VV, Fedorov VV. Modelling, prediction and adaptive adjustment of recruitment in multicentre trials. \emph{Statistics in Medicine} 2007; 26: 4958--4975.
+
+[5] Schrag A, Schott JM, et al. What is the clinically relevant change on the ADAS-Cog? \emph{Journal of Neurology, Neurosurgery \& Psychiatry} 2012; 83: 171--173.
+
+[6] Bodick NC, Offen WW, Levey AI, et al. Effects of xanomeline, a selective muscarinic receptor agonist, on cognitive function and behavioral symptoms in Alzheimer disease. \emph{Archives of Neurology} 1997; 54: 465--473.
+
+[7] Carpenter JR, Roger JH, Kenward MG. Analysis of longitudinal trials with protocol deviation: a framework for relevant, accessible assumptions, and inference via multiple imputation. \emph{Journal of Biopharmaceutical Statistics} 2013; 23: 1352--1371.
+
+[8] Li Y, Wang G, Xiong C, et al. Statistical models for Alzheimer's disease clinical trials: lessons learned from the DIAN-TU Platform Trial. \emph{Journal of Alzheimer's Disease} 2026; 111: 1192--1199.
+}
 
 \end{document}
