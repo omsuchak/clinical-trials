@@ -36,5 +36,3 @@ python3 dashboard/serve.py        # then open http://localhost:8000
 ## Data and blinding
 
 The source data are the public CDISC pilot SDTM files. Raw files and full patient-level tables are not included in this repository. Everything the app displays is pooled across arms, and the model never reads treatment assignments; arms are assigned only to simulated patients.
-
-This is an exploratory simulator, not a validated clinical decision tool.
